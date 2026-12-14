@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="snow" x2="0" y2="1"><stop stop-color="#fff9eb" stop-opacity=".82"/><stop offset="1" stop-color="#dce9df" stop-opacity=".08"/></linearGradient>
+    <g id="tree"><path fill="#28543a" d="m100 145-47 57h26l-39 49h29l-44 55h150l-44-55h29l-39-49h26z"/><path fill="#795a39" d="M91 306h20v25H91z"/><path fill="#efc966" d="m101 127 5 11 12 1-9 8 3 12-11-6-10 6 2-12-9-8 12-1z"/><g fill="#df6651"><circle cx="72" cy="218" r="5"/><circle cx="119" cy="240" r="5"/><circle cx="79" cy="275" r="5"/></g><g fill="#f0c966"><circle cx="111" cy="202" r="4"/><circle cx="63" cy="258" r="4"/><circle cx="132" cy="281" r="4"/></g></g>
+    <g id="gift"><path fill="#df6651" d="M0 15h54v38H0z"/><path fill="#f0c966" d="M22 15h10v38H22zM-3 8h60v10H-3z"/><path fill="none" stroke="#f0c966" stroke-width="5" d="M27 8C8 4 12-8 22-7c7 1 7 8 5 15m2 0c-3-12 9-18 15-10 5 7-4 12-15 10"/></g>
+  </defs>
+  <g opacity=".48"><use href="#tree" x="12" y="540"/><use href="#tree" x="1240" y="540" transform="translate(0 0) scale(.8 1)"/></g><g class="mobile-tree" opacity=".42" transform="translate(720 690) scale(.62)"><use href="#tree"/></g>
+  <path d="M0 805q360-75 720 0t720 0v95H0z" fill="url(#snow)" opacity=".35"/>
+  <g fill="#fff9eb" opacity=".62">
+    <circle class="flake f1" cx="100" cy="40" r="3"/><circle class="flake f2" cx="265" cy="195" r="2"/><circle class="flake f3" cx="450" cy="80" r="3"/><circle class="flake f1" cx="610" cy="230" r="2"/><circle class="flake f2" cx="820" cy="95" r="3"/><circle class="flake f3" cx="990" cy="185" r="2"/><circle class="flake f1" cx="1190" cy="65" r="3"/><circle class="flake f2" cx="1370" cy="245" r="2"/><circle class="flake f3" cx="180" cy="390" r="2"/><circle class="flake f1" cx="540" cy="425" r="3"/><circle class="flake f2" cx="890" cy="375" r="2"/><circle class="flake f3" cx="1280" cy="425" r="3"/>
+  </g>
+  <g class="sleigh" fill="#df6651" stroke="#f0c966" stroke-width="3" stroke-linejoin="round">
+    <g fill="#795a39" stroke="#f0c966"><ellipse cx="-148" cy="25" rx="17" ry="9"/><path d="m-137 22 6-20 8 2-2 23m-28 4-6 17m18-14-2 17m11-20 5 17m-9-35q8-15 15-19m-9 22q12-6 20-2m-25-3q-1-15 5-23m-12 19q-8-13-14-14" fill="none" stroke-width="4" stroke-linecap="round"/><circle cx="-129" cy="1" r="3" fill="#ff8271" stroke="none"/><path d="M-132 24h35" fill="none" stroke-width="2"/></g>
+    <path d="M-100 34h102l-13-20 25 11 14-13-2 19h40l-21 20H-70q-20 0-30-17zm18 25q42 18 70-4"/>
+    <circle cx="-67" cy="12" r="11" fill="#fff4e2"/><path d="M-79 12h24v12h-24z" fill="#df6651"/><path d="M-81 11q8-10 19-2l7 12q-11 7-24-1z" fill="#fff4e2" stroke="none"/><path d="m-78 2 8-12 11 8-2 7z" fill="#df6651"/><circle cx="-58" cy="0" r="4" fill="#fff4e2"/><path d="M-20 35h16v-16h-16z" fill="#fff4e2"/><g transform="translate(13 15) scale(.5)"><use href="#gift"/></g><g class="gift-toss" transform="translate(55 40) scale(.34)"><use href="#gift"/></g>
+  </g>
+  <style>
+    .flake{animation:fall 8s linear infinite}.f2{animation-delay:-3s}.f3{animation-delay:-6s}@keyframes fall{0%{transform:translateY(-70px);opacity:0}15%{opacity:.8}100%{transform:translateY(780px);opacity:0}}
+    .sleigh{animation:flight 24s linear infinite}@keyframes flight{from{transform:translate(1550px,0)}to{transform:translate(-180px,0)}}
+    .gift-toss{animation:toss 2.6s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}@keyframes toss{to{translate:-12px 30px;rotate:-32deg}}
+    .mobile-tree{display:none}
+    @media(max-width:520px){.mobile-tree{display:inline}}
+    @media(prefers-reduced-motion:reduce){.flake,.sleigh,.gift-toss{animation:none}}
+  </style>
+</svg>

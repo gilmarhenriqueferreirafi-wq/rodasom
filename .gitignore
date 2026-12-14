@@ -11,5 +11,7 @@ ENV/
 .idea/
 .vscode/
 *.log
+queue_state.json
+queue_state.tmp
 Thumbs.db
 desktop.ini

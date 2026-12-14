@@ -2,7 +2,8 @@
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 
-rem Fila ao Vivo - instalador e inicializador para Windows.
+rem RodaSom - instalador e inicializador para Windows.
+if /i "%~1"=="--run-server" goto run_server
 if /i "%~1"=="--firewall" goto firewall
 
 set "PY_CMD="
@@ -47,8 +48,8 @@ goto check_dependencies
 
 :check_dependencies
 set "NEED_DEPS=0"
-%PY_CMD% -c "import importlib.metadata as m; from packaging.requirements import Requirement; from pathlib import Path; bad=[]; lines=[x.strip() for x in Path('requirements.txt').read_text(encoding='utf-8').splitlines() if x.strip() and not x.startswith('#')]; [bad.append(r.name) for r in map(Requirement, lines) if not (m.version(r.name) in r.specifier)]; print('Dependencias ausentes ou abaixo da versao minima: ' + ', '.join(bad)) if bad else None; raise SystemExit(0 if bad else 1)"
-if not errorlevel 1 set "NEED_DEPS=1"
+%PY_CMD% check_dependencies.py
+if errorlevel 1 set "NEED_DEPS=1"
 if "%NEED_DEPS%"=="0" goto check_firewall
 
 echo.
@@ -69,7 +70,7 @@ goto check_firewall
 :ask_python
 echo.
 echo Python nao foi encontrado.
-echo Python e obrigatorio para executar a Fila ao Vivo.
+echo Python e obrigatorio para executar o RodaSom.
 set "ANSWER="
 set /p "ANSWER=Instalar Python automaticamente pelo winget? (y,n): "
 if /i "!ANSWER!"=="y" goto install_python
@@ -128,15 +129,31 @@ goto start_server
 
 :start_server
 echo.
-echo Iniciando Fila ao Vivo. Feche esta janela ou pressione Ctrl+C para parar.
-start "Fila ao Vivo" http://localhost:8080/
-%PY_CMD% app.py
+echo O Windows vai pedir permissao para ler a senha Wi-Fi salva e gerar o QR.
+powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '--run-server' -WorkingDirectory '%~dp0' -Verb RunAs"
+if errorlevel 1 goto install_failed
+exit /b
+
+:run_server
+set "PY_CMD="
+where py >nul 2>&1
+if not errorlevel 1 set "PY_CMD=py"
+if not defined PY_CMD (
+    where python >nul 2>&1
+    if not errorlevel 1 set "PY_CMD=python"
+)
+if not defined PY_CMD goto ask_python
+echo.
+echo.
+echo RodaSom rodando. Pressione Ctrl+C para salvar a fila e encerrar.
+%PY_CMD% app.py --open-browser
+echo.
 pause
 exit /b
 
 :stop_missing
 echo.
-echo A Fila ao Vivo nao pode iniciar sem esta etapa obrigatoria.
+echo O RodaSom nao pode iniciar sem esta etapa obrigatoria.
 pause
 exit /b 1
 

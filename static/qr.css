@@ -1,1 +1,73 @@
-.qr-grid{display:grid;grid-template-columns:repeat(2,minmax(145px,185px));gap:12px}.qr-grid .qr-card{width:auto;padding:13px}.qr-card img{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:#fff;margin-bottom:14px}.qr-card b{font-size:12px;margin:9px 0}.qr-card small{display:block;font-size:11px}.qr-card img[src=""]{display:none}@media(max-width:760px){.qr-grid{margin-top:34px;grid-template-columns:repeat(2,minmax(0,1fr))}}
+.qr-grid { display: grid; width: min(100%, 460px); }
+
+.qr-card {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.qr-card img {
+  display: block;
+  flex: 0 0 190px;
+  width: 190px;
+  aspect-ratio: 1;
+  object-fit: contain;
+  background: #fff;
+}
+
+.qr-card span {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.qr-card b {
+  display: block;
+  margin: 8px 0 6px;
+  color: var(--accent);
+  font-family: var(--display);
+  font-size: 26px;
+  line-height: 1;
+}
+
+.qr-card small { display: block; color: var(--muted); font-size: 13px; line-height: 1.45; }
+
+.connect-options { padding-top: 58px; }
+.connect-options > .eyebrow { margin-bottom: 16px; }
+
+.connect-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 15px;
+  text-decoration: none;
+  cursor: pointer;
+  list-style: none;
+}
+
+.connect-button:hover { border-color: var(--accent); }
+.connect-button span { color: var(--accent); font-size: 20px; }
+.wifi-option summary::-webkit-details-marker { display: none; }
+.wifi-option img { display: block; width: min(100%, 260px); margin: 20px auto; background: white; }
+.wifi-unavailable { display: none; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.wifi-option img[src=""] { display: none; }
+.wifi-option img[src=""] + .wifi-unavailable { display: block; }
+
+@media (max-width: 520px) {
+  .qr-grid { width: 100%; }
+  .qr-card { gap: 14px; padding: 14px; }
+  .qr-card img { flex-basis: 138px; width: 138px; }
+  .qr-card b { font-size: 22px; }
+  .connect-options { padding-top: 44px; }
+}

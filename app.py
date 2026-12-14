@@ -4,10 +4,10 @@ import re
 import socket
 import threading
 import argparse
+import webbrowser
 import subprocess
 import base64
 import random
-import time
 from datetime import datetime, timezone
 from io import BytesIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +18,10 @@ ROOT = Path(__file__).parent
 STATIC = ROOT / "static"
 GENRES_PATH = ROOT / "genres.json"
 CONFIG_HISTORY_PATH = ROOT / "config_history.json"
+QUEUE_STATE_PATH = ROOT / "queue_state.json"
 PORT = int(os.environ.get("PORT", "8080"))
+ENABLE_SHUTDOWN_BUTTON = True  # Set False to hide and disable the shutdown button.
+SEASONAL_THEMES = {"default", "christmas", "new-year", "carnival"}
 
 with GENRES_PATH.open(encoding="utf-8") as genres_file:
     GENRES = json.load(genres_file)
@@ -32,21 +35,66 @@ def load_saved_settings():
     for entry in history:
         if entry.get("category") in ("genres", "queue") and isinstance(entry.get("values"), dict):
             saved.update(entry["values"])
+    saved.pop("mini_show_video", None)
+    if not isinstance(saved.get("seasonal_auto"), bool):
+        saved["seasonal_auto"] = True
+    if saved.get("seasonal_theme") not in SEASONAL_THEMES:
+        saved["seasonal_theme"] = "default"
     if isinstance(saved.get("selected_genres"), list):
         saved["selected_genres"] = [name for name in saved["selected_genres"] if name in GENRES] or list(GENRES)
     return saved
 
+def load_saved_queue():
+    try:
+        data = json.loads(QUEUE_STATE_PATH.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return [], -1
+    if not isinstance(data, dict) or not isinstance(data.get("queue"), list):
+        return [], -1
+    queue = []
+    for item in data["queue"]:
+        if not isinstance(item, dict):
+            continue
+        video_id = str(item.get("id", ""))
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            continue
+        queue.append({
+            "id": video_id,
+            "title": str(item.get("title") or "Vídeo do YouTube"),
+            "channel": str(item.get("channel") or "YouTube"),
+            "thumbnail": f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
+            "added_by": str(item.get("added_by") or "Convidado")[:30],
+        })
+    current = data.get("current", 0)
+    if not isinstance(current, int) or not 0 <= current < len(queue):
+        current = 0 if queue else -1
+    return queue, current
+
+
 saved_settings = load_saved_settings()
+saved_queue, saved_current = load_saved_queue()
 state = {
-    "queue": [],
-    "current": -1,
+    "queue": saved_queue,
+    "current": saved_current,
     "settings": {"repeat": False, "shuffle": False, "auto_play": True, "random_on_empty": False,
-                 "selected_genres": list(GENRES), "mini_show_video": False},
-    "playback": {"track_id": None, "current": 0, "duration": 0, "playing": False, "updated_at": 0},
+                 "remote_can_reorder": True, "remote_can_play": True,
+                 "seasonal_auto": True, "seasonal_theme": "default", "selected_genres": list(GENRES)},
 }
 state["settings"].update(saved_settings)
 lock = threading.Lock()
-runtime = {"remote_url": "", "remote_qr": "", "wifi_qr": ""}
+runtime = {"remote_url": "", "connect_qr": "", "wifi_qr": ""}
+
+
+def save_queue_state():
+    with lock:
+        saved = {"queue": state["queue"], "current": state["current"]}
+    temporary_path = QUEUE_STATE_PATH.with_suffix(".tmp")
+    try:
+        temporary_path.write_text(json.dumps(saved, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporary_path.replace(QUEUE_STATE_PATH)
+    except OSError as exc:
+        return str(exc)
+    return None
 
 
 def append_config_history(category, values):
@@ -109,6 +157,18 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(length) or b"{}")
 
+    def is_remote_request(self):
+        referer = urlparse(self.headers.get("Referer", ""))
+        return referer.path == "/remote" and referer.netloc == self.headers.get("Host")
+
+    def is_local_request(self):
+        host = urlparse(f"//{self.headers.get('Host', '')}").hostname
+        return host in {"localhost", "127.0.0.1", "::1"}
+
+    def is_panel_request(self):
+        referer = urlparse(self.headers.get("Referer", ""))
+        return self.is_local_request() and referer.path == "/" and referer.netloc == self.headers.get("Host")
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -118,13 +178,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/":
+            if not self.is_local_request():
+                self.send_response(302)
+                self.send_header("Location", "/conectar")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
+            refresh_remote_address()
         if parsed.path == "/api/state":
             with lock:
                 payload = snapshot()
             return self.send_json(payload)
-        if parsed.path == "/api/now-playing":
-            with lock:
-                return self.send_json(snapshot()["playback"])
         if parsed.path == "/api/genres":
             return self.send_json({"genres": GENRES})
         if parsed.path == "/api/history":
@@ -146,29 +211,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"results": search_youtube(query, offset, limit), "offset": offset, "limit": limit})
             except Exception as exc:
                 return self.send_json({"error": str(exc)}, 500)
-        file_name = "remote.html" if parsed.path == "/remote" else "painel.html" if parsed.path == "/painel" else "index.html" if parsed.path in ("/", "/panel") else None
+        file_name = "remote.html" if parsed.path == "/remote" else "connect.html" if parsed.path == "/conectar" else "index.html" if parsed.path == "/" else None
         if file_name:
-            if file_name == "index.html":
-                refresh_remote_address()
             return self.serve_file(STATIC / file_name, "text/html; charset=utf-8", html_context=True)
         if parsed.path.startswith("/static/"):
             path = STATIC / parsed.path.removeprefix("/static/")
-            if path.is_file() and path.resolve().parent == STATIC.resolve():
+            resolved_path = path.resolve()
+            if resolved_path.is_file() and STATIC.resolve() in resolved_path.parents:
                 content_type = {
                     ".css": "text/css; charset=utf-8",
                     ".js": "text/javascript; charset=utf-8",
-                    ".png": "image/png",
                     ".svg": "image/svg+xml",
-                }.get(path.suffix.lower(), "application/octet-stream")
-                return self.serve_file(path, content_type)
+                    ".woff2": "font/woff2",
+                }.get(resolved_path.suffix.lower(), "application/octet-stream")
+                return self.serve_file(resolved_path, content_type)
         self.send_json({"error": "Não encontrado"}, 404)
 
     def serve_file(self, path, content_type, html_context=False):
         raw = path.read_bytes()
         if html_context:
-            raw = raw.decode("utf-8").replace("__REMOTE_URL__", runtime["remote_url"])
-            raw = raw.replace("__REMOTE_QR__", runtime["remote_qr"])
-            raw = raw.replace("__WIFI_QR__", runtime["wifi_qr"]).encode("utf-8")
+            raw = raw.decode("utf-8")
+            raw = raw.replace("__CONNECT_QR__", runtime["connect_qr"])
+            raw = raw.replace("__WIFI_QR__", runtime["wifi_qr"])
+            raw = raw.replace("__ENABLE_SHUTDOWN_BUTTON__", str(ENABLE_SHUTDOWN_BUTTON).lower())
+            raw = raw.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(raw)))
@@ -179,8 +245,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/api/shutdown":
+            if not ENABLE_SHUTDOWN_BUTTON:
+                return self.send_json({"error": "Encerramento pelo painel desativado."}, 404)
+            if not self.is_panel_request():
+                return self.send_json({"error": "Use o botao de encerramento no painel local."}, 403)
+        if self.is_remote_request() and parsed.path not in ("/api/queue", "/api/select", "/api/move"):
+            return self.send_json({"error": "Acao remota bloqueada pelas configuracoes do painel."}, 403)
         try:
             data = self.read_json()
+            if parsed.path == "/api/shutdown":
+                error = save_queue_state()
+                if error:
+                    return self.send_json({"error": f"Não foi possível salvar a fila: {error}"}, 500)
+                self.send_json({"ok": True})
+                threading.Timer(0.5, self.server.shutdown).start()
+                return
             if parsed.path == "/api/queue":
                 return self.add_item(data)
             if parsed.path == "/api/next":
@@ -199,20 +279,11 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.path == "/api/select":
                 index = int(data.get("index", -1))
                 with lock:
+                    if self.is_remote_request() and not state["settings"]["remote_can_play"]:
+                        return self.send_json({"error": "Acao remota bloqueada pelas configuracoes do painel."}, 403)
                     if not 0 <= index < len(state["queue"]):
                         return self.send_json({"error": "Música inválida"}, 400)
                     state["current"] = index
-                    payload = snapshot()
-                return self.send_json(payload)
-            if parsed.path == "/api/progress":
-                with lock:
-                    state["playback"] = {
-                        "track_id": str(data.get("track_id") or ""),
-                        "current": max(0, float(data.get("current", 0))),
-                        "duration": max(0, float(data.get("duration", 0))),
-                        "playing": bool(data.get("playing")),
-                        "updated_at": time.time(),
-                    }
                     payload = snapshot()
                 return self.send_json(payload)
             if parsed.path == "/api/move":
@@ -238,10 +309,21 @@ class Handler(BaseHTTPRequestHandler):
                     return self.start_random_track()
                 return self.send_json(payload)
             if parsed.path == "/api/settings":
+                if "seasonal_theme" in data and (
+                    not isinstance(data["seasonal_theme"], str)
+                    or data["seasonal_theme"] not in SEASONAL_THEMES
+                ):
+                    return self.send_json({"error": "Tema sazonal inválido"}, 400)
                 with lock:
-                    for key in ("repeat", "shuffle", "auto_play", "random_on_empty", "mini_show_video"):
+                    for key in ("repeat", "shuffle", "auto_play", "random_on_empty", "remote_can_reorder", "remote_can_play", "seasonal_auto"):
                         if key in data:
                             state["settings"][key] = bool(data[key])
+                    if "seasonal_theme" in data:
+                        state["settings"]["seasonal_theme"] = data["seasonal_theme"]
+                    if data.get("repeat"):
+                        state["settings"]["random_on_empty"] = False
+                    if data.get("random_on_empty"):
+                        state["settings"]["repeat"] = False
                     if "selected_genres" in data:
                         selected = data["selected_genres"]
                         if not isinstance(selected, list):
@@ -251,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
                             return self.send_json({"error": "Marque pelo menos um gênero"}, 400)
                         state["settings"]["selected_genres"] = selected
                     append_config_history("genres", {"selected_genres": list(state["settings"]["selected_genres"])})
-                    append_config_history("queue", {key: state["settings"][key] for key in ("repeat", "shuffle", "auto_play", "random_on_empty", "mini_show_video")})
+                    append_config_history("queue", {key: state["settings"][key] for key in ("repeat", "shuffle", "auto_play", "random_on_empty", "remote_can_reorder", "remote_can_play", "seasonal_auto", "seasonal_theme")})
                     payload = snapshot()
                 return self.send_json(payload)
             if parsed.path == "/api/clear":
@@ -282,6 +364,8 @@ class Handler(BaseHTTPRequestHandler):
         if direction not in (-1, 1):
             return self.send_json({"error": "Direção inválida"}, 400)
         with lock:
+            if self.is_remote_request() and not state["settings"]["remote_can_reorder"]:
+                return self.send_json({"error": "Acao remota bloqueada pelas configuracoes do painel."}, 403)
             target = index + direction
             if not 0 <= index < len(state["queue"]) or not 0 <= target < len(state["queue"]):
                 return self.send_json(snapshot())
@@ -326,33 +410,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def snapshot():
-    playback = dict(state["playback"])
-    track = None
-    if playback.get("track_id"):
-        current_item = state["queue"][state["current"]] if 0 <= state["current"] < len(state["queue"]) else None
-        if current_item and current_item.get("id") == playback["track_id"]:
-            track = current_item
-        else:
-            track = next((item for item in state["queue"] if item.get("id") == playback["track_id"]), None)
-    if track:
-        video_id = track["id"]
-        playback["track"] = {
-            "id": video_id,
-            "title": track.get("title") or "Vídeo do YouTube",
-            "channel": track.get("channel") or "YouTube",
-            "thumbnail": track.get("thumbnail") or f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
-            "youtube_url": f"https://www.youtube.com/watch?v={video_id}",
-            "embed_url": f"https://www.youtube.com/embed/{video_id}",
-        }
-    else:
-        playback["track"] = None
     return {
         "queue": list(state["queue"]),
         "current": state["current"],
         "settings": dict(state["settings"]),
-        "playback": playback,
     }
-
 
 def advance_queue():
     count = len(state["queue"])
@@ -416,9 +478,9 @@ def refresh_remote_address():
     ip = local_ip()
     runtime["remote_url"] = f"http://{ip}:{PORT}/remote"
     try:
-        runtime["remote_qr"] = qr_data_uri(runtime["remote_url"])
+        runtime["connect_qr"] = qr_data_uri(f"http://{ip}:{PORT}/conectar")
     except ImportError:
-        runtime["remote_qr"] = ""
+        runtime["connect_qr"] = ""
 
 
 def connected_wifi_name():
@@ -469,10 +531,11 @@ def saved_wifi_password(ssid):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Fila compartilhada do YouTube")
+    parser = argparse.ArgumentParser(description="RodaSom — fila compartilhada de músicas")
     parser.add_argument("--wifi-name", help="Nome (SSID), detectado automaticamente se omitido")
     parser.add_argument("--wifi-password", default=os.environ.get("FILA_WIFI_PASSWORD"), help="Senha da rede Wi-Fi para gerar o QR")
     parser.add_argument("--wifi-security", default="WPA", choices=["WPA", "WEP", "nopass"])
+    parser.add_argument("--open-browser", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     wifi_name = args.wifi_name or connected_wifi_name()
     wifi_password = args.wifi_password or saved_wifi_password(wifi_name)
@@ -492,18 +555,27 @@ if __name__ == "__main__":
             print("Aviso: instale qrcode com: py -m pip install -r requirements.txt")
     try:
         import qrcode
-        runtime["remote_qr"] = qr_data_uri(runtime["remote_url"])
+        runtime["connect_qr"] = qr_data_uri(f"http://{ip}:{PORT}/conectar")
     except ImportError:
         pass
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"Painel: http://localhost:{PORT}/")
+    print(f"RodaSom · Painel: http://localhost:{PORT}/")
     print(f"Celulares: {runtime['remote_url']}")
     if wifi_name:
         print(f"Rede Wi-Fi detectada: {wifi_name}")
     print("QR do Wi-Fi: ativo" if runtime["wifi_qr"] else "QR do Wi-Fi: indisponível (sem senha salva ou informada)")
     print("Pressione Ctrl+C para encerrar.")
+    if args.open_browser:
+        threading.Timer(1, lambda: webbrowser.open(f"http://localhost:{PORT}/")).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nServidor encerrado.")
-        server.shutdown()
+        print("\nSalvando a fila e encerrando o servidor...")
+    finally:
+        save_error = save_queue_state()
+        if save_error:
+            print(f"Nao foi possivel salvar a fila: {save_error}")
+        else:
+            print("Fila salva.")
+        server.server_close()
+        print("Servidor encerrado.")

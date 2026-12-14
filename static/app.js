@@ -13,8 +13,6 @@ let activeTrackKey = null;
 let ytPlayer = null;
 let ytApiReady = false;
 let endRequestFor = null;
-let availableQualities = [];
-let miniPlayback = null;
 
 async function api(path, options = {}) {
   const response = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...options});
@@ -25,21 +23,6 @@ async function api(path, options = {}) {
 
 function recordConfigHistory(category, values) {
   api('/api/history', {method: 'POST', body: JSON.stringify({category, values})}).catch(() => {});
-}
-
-function reportPlaybackProgress() {
-  if (!ytPlayer || !lastState || typeof ytPlayer.getCurrentTime !== 'function') return;
-  const item = lastState.queue[lastState.current];
-  if (!item) return;
-  try {
-    const current = Number(ytPlayer.getCurrentTime()) || 0;
-    const duration = Number(ytPlayer.getDuration()) || 0;
-    const playing = typeof ytPlayer.getPlayerState === 'function' && ytPlayer.getPlayerState() === YT.PlayerState.PLAYING;
-    if (!duration) return;
-    api('/api/progress', {method: 'POST', body: JSON.stringify({track_id: item.id, current, duration, playing})}).catch(() => {});
-  } catch (error) {
-    // O player ainda não está pronto; a próxima chamada tenta novamente.
-  }
 }
 
 function escapeHtml(value) {
@@ -55,7 +38,7 @@ function itemMarkup(item, index, options = {}) {
   const by = item.added_by ? ` · por ${escapeHtml(item.added_by)}` : '';
   const controls = reorderable ? `<div class="reorder-controls"><button class="move-up" data-index="${index}" aria-label="Mover para cima" ${index === 0 ? 'disabled' : ''}>↑</button><button class="move-down" data-index="${index}" aria-label="Mover para baixo" ${index === lastState.queue.length - 1 ? 'disabled' : ''}>↓</button></div>` : '';
   const active = lastState.current === index ? ' active' : '';
-  return `<article class="queue-item${active}${selectable ? ' selectable' : ''}" data-select-index="${selectable ? index : ''}"${reorderable ? ' draggable="true"' : ''}><img src="${item.thumbnail}" alt=""><div class="item-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.channel || 'YouTube')}${by}</small></div>${controls}${removable ? `<button class="remove" data-index="${index}" aria-label="Remover">×</button>` : ''}</article>`;
+  return `<article class="queue-item${active}${selectable ? ' selectable' : ''}"${selectable ? ` data-select-index="${index}"` : ''}${reorderable ? ' draggable="true"' : ''}><img src="${item.thumbnail}" alt=""><div class="item-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.channel || 'YouTube')}${by}</small></div>${controls}${removable ? `<button class="remove" data-index="${index}" aria-label="Remover">×</button>` : ''}</article>`;
 }
 
 function playerKey(item) {
@@ -78,7 +61,6 @@ function mountCurrentTrack() {
   endRequestFor = null;
   if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
     ytPlayer.loadVideoById(item.id);
-    setTimeout(updateQualityOptions, 700);
     return;
   }
   $('#player').innerHTML = '<div id="youtube-player"></div>';
@@ -86,7 +68,7 @@ function mountCurrentTrack() {
     videoId: item.id,
     playerVars: {autoplay: 1, playsinline: 1, rel: 0, enablejsapi: 1},
     events: {
-      onReady: (event) => { event.target.playVideo(); setTimeout(updateQualityOptions, 300); applyVideoPreferences(); },
+      onReady: (event) => { event.target.playVideo(); applyVideoPreferences(); },
       onStateChange: handlePlayerState,
       onError: () => {
         const message = $('#playback-message');
@@ -98,45 +80,50 @@ function mountCurrentTrack() {
 
 function applyVideoPreferences() {
   const mode = localStorage.getItem('fila-video-mode') || 'video';
-  const quality = localStorage.getItem('fila-video-quality') || 'auto';
   $('#player')?.classList.toggle('audio-only', mode === 'audio');
   const audioToggle = $('#audio-only-toggle');
   if (audioToggle) audioToggle.checked = mode === 'audio';
-  const qualitySelect = $('#quality-select');
-  if (qualitySelect) qualitySelect.value = quality;
-  if (ytPlayer && quality !== 'auto' && typeof ytPlayer.setPlaybackQuality === 'function') ytPlayer.setPlaybackQuality(quality);
+  updateAudioOnlyButton();
 }
 
-function updateQualityOptions() {
-  if (!ytPlayer || typeof ytPlayer.getAvailableQualityLevels !== 'function') return;
-  const detected = ytPlayer.getAvailableQualityLevels() || [];
-  if (detected.length) availableQualities = [...new Set(detected)];
-  const select = $('#quality-select');
-  if (!select || !availableQualities.length) return;
-  const labels = {highres: '8K / máxima', hd2160: '4K', hd1440: '1440p', hd1080: '1080p', hd720: '720p', large: '480p', medium: '360p', small: '240p', tiny: '144p'};
-  const saved = localStorage.getItem('fila-video-quality') || 'auto';
-  select.innerHTML = '<option value="auto">Automática</option>' + availableQualities.map((quality) => `<option value="${quality}">${labels[quality] || quality}</option>`).join('');
-  select.value = availableQualities.includes(saved) ? saved : 'auto';
-  if (saved !== 'auto' && availableQualities.includes(saved) && ytPlayer.setPlaybackQuality) ytPlayer.setPlaybackQuality(saved);
+function updateAudioOnlyButton() {
+  const player = $('#player');
+  if (!player || !ytPlayer) return;
+  let banner = $('#audio-banner');
+  if (!banner) {
+    player.insertAdjacentHTML('afterbegin', '<img class="audio-banner" id="audio-banner" alt="">');
+    banner = $('#audio-banner');
+  }
+  const item = lastState?.queue[lastState.current];
+  banner.src = item?.thumbnail || '';
+  banner.alt = item ? `Capa de ${item.title}` : '';
+  let button = $('#audio-play-toggle');
+  if (!button) {
+    player.insertAdjacentHTML('beforeend', '<button class="audio-play-toggle" id="audio-play-toggle" type="button"></button>');
+    button = $('#audio-play-toggle');
+    button.addEventListener('click', () => {
+      if (ytPlayer.getPlayerState() === YT.PlayerState.PLAYING) ytPlayer.pauseVideo();
+      else ytPlayer.playVideo();
+    });
+  }
+  const playing = ytPlayer.getPlayerState() === YT.PlayerState.PLAYING;
+  button.textContent = playing ? 'Pausar' : 'Retomar';
+  button.setAttribute('aria-label', playing ? 'Pausar música' : 'Retomar música');
 }
 
 function setupVideoControls() {
   if (!document.body.classList.contains('panel') || !$('.player-controls')) return;
-  $('.player-controls').insertAdjacentHTML('afterend', '<div class="video-settings"><label><span>Qualidade detectada</span><select id="quality-select"><option value="auto">Automática</option></select></label><label class="audio-toggle"><input id="audio-only-toggle" type="checkbox"><span>Somente áudio</span></label></div>');
-  $('#quality-select').addEventListener('change', (event) => { localStorage.setItem('fila-video-quality', event.target.value); recordConfigHistory('video', {quality: event.target.value}); applyVideoPreferences(); });
+  $('.player-controls').insertAdjacentHTML('afterend', '<div class="video-settings"><span>Ajuste a qualidade nas configurações do vídeo.</span><label class="audio-toggle"><input id="audio-only-toggle" type="checkbox"><span>Somente áudio</span></label></div>');
   $('#audio-only-toggle').addEventListener('change', (event) => { const mode = event.target.checked ? 'audio' : 'video'; localStorage.setItem('fila-video-mode', mode); recordConfigHistory('video', {mode}); applyVideoPreferences(); });
   restoreVideoPreferences().finally(() => applyVideoPreferences());
 }
 
 async function restoreVideoPreferences() {
-  const hasQuality = localStorage.getItem('fila-video-quality');
   const hasMode = localStorage.getItem('fila-video-mode');
   try {
     const data = await api('/api/history');
     const saved = {};
     (data.history || []).filter((entry) => entry.category === 'video').forEach((entry) => Object.assign(saved, entry.values || {}));
-    if (saved.quality) localStorage.setItem('fila-video-quality', saved.quality);
-    else if (hasQuality) localStorage.setItem('fila-video-quality', hasQuality);
     if (saved.mode) localStorage.setItem('fila-video-mode', saved.mode);
     else if (hasMode) localStorage.setItem('fila-video-mode', hasMode);
   } catch (error) {
@@ -144,21 +131,8 @@ async function restoreVideoPreferences() {
   }
 }
 
-function setupMiniVideoToggle() {
-  if (!document.body.classList.contains('panel') || !$('.player-controls')) return;
-  $('.player-controls').insertAdjacentHTML('afterend', '<button class="mini-video-toggle secondary" id="mini-video-toggle" type="button">Mostrar vídeo no /painel</button>');
-  $('#mini-video-toggle').addEventListener('click', async () => {
-    try {
-      render(await api('/api/settings', {method: 'POST', body: JSON.stringify({mini_show_video: !lastState.settings.mini_show_video})}));
-    } catch (error) {
-      const message = $('#playback-message');
-      if (message) message.textContent = error.message;
-    }
-  });
-}
-
 async function handlePlayerState(event) {
-  updateMiniProgress();
+  updateAudioOnlyButton();
   if (event.data !== YT.PlayerState.ENDED || !lastState) return;
   const settings = lastState.settings || {};
   if (!settings.auto_play && !settings.random_on_empty) return;
@@ -181,9 +155,6 @@ async function handlePlayerState(event) {
 
 function render(state) {
   lastState = state;
-  miniPlayback = state.playback || null;
-  document.body.classList.toggle('mini-show-video', Boolean(state.settings?.mini_show_video));
-  if ($('#mini-video-toggle')) $('#mini-video-toggle').textContent = state.settings?.mini_show_video ? 'Mostrar capa no /painel' : 'Mostrar vídeo no /painel';
   const queue = state.queue || [];
   const previousQueueIds = knownQueueIds;
   knownQueueIds = queue.map((item) => item.id);
@@ -195,7 +166,7 @@ function render(state) {
     : '<div class="empty">A fila está vazia.<br><span>Use o controle remoto para adicionar.</span></div>';
   if ($('#queue-count')) $('#queue-count').textContent = `${queue.length} ${queue.length === 1 ? 'música' : 'músicas'}`;
   if ($('#mini-list')) $('#mini-list').innerHTML = queue.length
-    ? queue.map((item, index) => itemMarkup(item, index, {reorderable: true})).join('')
+    ? queue.map((item, index) => itemMarkup(item, index, {reorderable: settings.remote_can_reorder !== false, selectable: settings.remote_can_play !== false})).join('')
     : '<div class="hint">Nenhuma música adicionada ainda.</div>';
   if ($('#status-dot')) $('#status-dot').classList.add('on');
   if ($('#now-label')) $('#now-label').textContent = state.current >= 0 ? `#${state.current + 1}` : '—';
@@ -204,63 +175,24 @@ function render(state) {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
+  if ($('#remote-can-reorder')) $('#remote-can-reorder').checked = settings.remote_can_reorder !== false;
+  if ($('#remote-can-play')) $('#remote-can-play').checked = settings.remote_can_play !== false;
+  window.applySeasonalPreferences?.(settings);
+  if ($('#seasonal-auto')) {
+    const automatic = settings.seasonal_auto !== false;
+    const autoCheckbox = $('#seasonal-auto');
+    const manualOptions = $('#seasonal-manual');
+    const themeSelect = $('#seasonal-theme');
+    if (autoCheckbox.checked !== automatic) autoCheckbox.checked = automatic;
+    if (manualOptions.hidden !== automatic) manualOptions.hidden = automatic;
+    const selectedTheme = settings.seasonal_theme || 'default';
+    if (themeSelect.value !== selectedTheme) {
+      themeSelect.value = selectedTheme;
+      renderThemePreview(selectedTheme);
+    }
+  }
   mountCurrentTrack();
-  const miniItem = queue[state.current];
-  if ($('#mini-thumbnail')) $('#mini-thumbnail').src = miniItem?.thumbnail || '';
-  if ($('#mini-title')) $('#mini-title').textContent = miniItem?.title || 'Nenhuma música tocando';
-  if ($('#mini-channel')) $('#mini-channel').textContent = miniItem?.channel || 'A fila está vazia';
 }
-
-function updateMiniProgress() {
-  if (!$('#mini-progress')) return;
-  try {
-    let elapsed = 0;
-    let duration = 0;
-    let playing = false;
-    if (ytPlayer && typeof ytPlayer.getCurrentTime === 'function') {
-      elapsed = Number(ytPlayer.getCurrentTime()) || 0;
-      duration = Number(ytPlayer.getDuration()) || 0;
-      playing = typeof ytPlayer.getPlayerState === 'function' && ytPlayer.getPlayerState() === YT.PlayerState.PLAYING;
-    }
-    if ((!duration || !Number.isFinite(duration)) && miniPlayback) {
-      duration = Number(miniPlayback.duration) || 0;
-      elapsed = Number(miniPlayback.current) || 0;
-      playing = Boolean(miniPlayback.playing);
-      if (playing && miniPlayback.updated_at) elapsed += Math.max(0, Date.now() / 1000 - Number(miniPlayback.updated_at));
-    }
-    if (!duration) return;
-    const percent = Math.min(100, (elapsed / duration) * 100);
-    $('#mini-progress').style.width = `${percent}%`;
-    if ($('#mini-elapsed')) $('#mini-elapsed').textContent = formatTime(elapsed);
-    if ($('#mini-duration')) $('#mini-duration').textContent = formatTime(duration);
-  } catch (error) {
-    // O iframe ainda pode estar carregando; a próxima atualização tenta novamente.
-  }
-}
-
-function formatTime(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.floor(seconds % 60).toString().padStart(2, '0');
-  return `${minutes}:${remainder}`;
-}
-
-function setupMiniPanel() {
-  const fullscreenButton = $('#fullscreen-btn');
-  if (fullscreenButton) {
-    fullscreenButton.addEventListener('click', async () => {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-      fullscreenButton.textContent = document.fullscreenElement ? 'Sair da tela cheia' : 'Tela cheia';
-    });
-    document.addEventListener('fullscreenchange', () => {
-      fullscreenButton.textContent = document.fullscreenElement ? 'Sair da tela cheia' : 'Tela cheia';
-    });
-  }
-  setInterval(updateMiniProgress, 500);
-}
-
-setInterval(reportPlaybackProgress, 1000);
 
 async function refresh() {
   try { render(await api('/api/state')); }
@@ -294,36 +226,139 @@ function playQueueAlert() {
   });
 }
 
-function setupGenrePicker() {
+async function saveSelectedGenres(event) {
+  if (event.target.type !== 'checkbox') return;
+  const selected = [...document.querySelectorAll('#genre-options input:checked')].map((input) => input.value);
+  if (!selected.length) {
+    event.target.checked = true;
+    $('#settings-message').textContent = 'Marque pelo menos um genero.';
+    return;
+  }
+  try {
+    render(await api('/api/settings', {method: 'POST', body: JSON.stringify({selected_genres: selected})}));
+    $('#settings-message').textContent = '';
+  } catch (error) {
+    event.target.checked = (lastState?.settings?.selected_genres || []).includes(event.target.value);
+    $('#settings-message').textContent = error.message;
+  }
+}
+
+const seasonalThemeOptions = {
+  default: {label: 'Tema normal', colors: ['#14221c', '#f3c45b', '#fff2dc']},
+  christmas: {label: 'Natal · verde, vermelho e dourado', colors: ['#14251c', '#df6651', '#f0c966']},
+  'new-year': {label: 'Ano Novo · azul e dourado', colors: ['#151c30', '#f0c96d', '#a9c4ef']},
+  carnival: {label: 'Carnaval · roxo, amarelo e turquesa', colors: ['#211736', '#ffd54f', '#55d1c2']},
+};
+
+function renderThemePreview(theme) {
+  const preview = $('#theme-preview');
+  const option = seasonalThemeOptions[theme] || seasonalThemeOptions.default;
+  if (!preview) return;
+  preview.replaceChildren(...option.colors.map((color) => {
+    const swatch = document.createElement('span');
+    swatch.style.backgroundColor = color;
+    swatch.setAttribute('aria-hidden', 'true');
+    return swatch;
+  }));
+  preview.setAttribute('aria-label', `Prévia de cores: ${option.label}`);
+}
+
+function setupGeneralSettings() {
   if (!document.body.classList.contains('panel')) return;
   const topbar = $('.topbar');
-  if (!topbar || $('#genre-picker')) return;
-  topbar.insertAdjacentHTML('beforeend', `<div class="genre-picker"><button class="genre-toggle" id="genre-toggle" type="button">Gêneros</button><div class="genre-popover" id="genre-picker" hidden><strong>GÊNEROS AUTOMÁTICOS</strong><p>Marque um ou mais estilos para a música surpresa.</p><div id="genre-options"></div><button class="genre-apply" id="genre-apply" type="button">Salvar seleção</button></div></div>`);
-  $('#genre-toggle').addEventListener('click', async () => {
-    unlockAlertAudio();
-    const picker = $('#genre-picker');
-    picker.hidden = !picker.hidden;
-    if (!picker.hidden && !$('#genre-options').children.length) {
-      const data = await api('/api/genres');
-      const selected = lastState?.settings?.selected_genres || Object.keys(data.genres);
-      $('#genre-options').innerHTML = Object.entries(data.genres).map(([key, genre]) => `<label><input type="checkbox" value="${key}" ${selected.includes(key) ? 'checked' : ''}>${escapeHtml(genre.label)}</label>`).join('');
+  if (!topbar || $('#settings-popover')) return;
+  const shutdownButtonMarkup = document.body.dataset.shutdownButton === 'true'
+    ? '<section class="settings-danger"><p>ENCERRAR O SERVIDOR</p><button id="shutdown-server" class="shutdown-button" type="button">Encerrar e salvar a fila</button></section>'
+    : '';
+  const seasonalSettingsMarkup = `<section class="seasonal-settings">
+    <label class="seasonal-auto"><input id="seasonal-auto" type="checkbox" checked> Temas sazonais automáticos</label>
+    <div id="seasonal-manual" hidden><label for="seasonal-theme">Prévia e escolha do tema</label>
+      <select id="seasonal-theme">
+        <option value="default" style="background:#14221c;color:#fff2dc">Tema normal</option>
+        <option value="christmas" style="background:#14251c;color:#f0c966">Natal · verde, vermelho e dourado</option>
+        <option value="new-year" style="background:#151c30;color:#f0c96d">Ano Novo · azul e dourado</option>
+        <option value="carnival" style="background:#211736;color:#ffd54f">Carnaval · roxo, amarelo e turquesa</option>
+      </select><div id="theme-preview" class="theme-preview" aria-label="Prévia das cores do tema normal"><span style="background:#14221c"></span><span style="background:#f3c45b"></span><span style="background:#fff2dc"></span></div>
+    </div>
+  </section>`;
+  topbar.insertAdjacentHTML('beforeend', `<div class="settings-menu">
+    <button class="settings-toggle" id="settings-toggle" type="button" aria-label="Configura&ccedil;&otilde;es gerais" title="Configura&ccedil;&otilde;es gerais" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Zm9 4.9v-2.6l-2.2-.7a7.2 7.2 0 0 0-.7-1.7l1.1-2-1.9-1.9-2 1.1a7.2 7.2 0 0 0-1.7-.7L13 2.5h-2.6l-.7 2.3a7.2 7.2 0 0 0-1.7.7l-2-1.1-1.9 1.9 1.1 2a7.2 7.2 0 0 0-.7 1.7l-2.3.7v2.6l2.3.7a7.2 7.2 0 0 0 .7 1.7l-1.1 2 1.9 1.9 2-1.1a7.2 7.2 0 0 0 1.7.7l.7 2.3H13l.7-2.3a7.2 7.2 0 0 0 1.7-.7l2 1.1 1.9-1.9-1.1-2a7.2 7.2 0 0 0 .7-1.7l2.2-.7Z"/></svg></button>
+    <div class="settings-popover" id="settings-popover" hidden><strong>CONFIGURA&Ccedil;&Otilde;ES GERAIS</strong><div class="settings-switches"><label><input id="remote-can-reorder" type="checkbox"> Permitir que o controle remoto reordene a fila</label><label><input id="remote-can-play" type="checkbox"> Permitir que o controle remoto escolha a m&uacute;sica atual</label></div><p>G&Ecirc;NEROS (SALVOS AUTOMATICAMENTE)</p><div id="genre-options"></div>${seasonalSettingsMarkup}${shutdownButtonMarkup}<div class="error" id="settings-message" role="status"></div></div>
+  </div>`);
+  $('#genre-options').addEventListener('change', saveSelectedGenres);
+  $('#seasonal-auto').addEventListener('change', async (event) => {
+    try {
+      render(await api('/api/settings', {method: 'POST', body: JSON.stringify({seasonal_auto: event.target.checked})}));
+      $('#settings-message').textContent = '';
+    } catch (error) {
+      event.target.checked = lastState?.settings?.seasonal_auto !== false;
+      $('#seasonal-manual').hidden = event.target.checked;
+      $('#settings-message').textContent = error.message;
     }
   });
-  $('#genre-apply').addEventListener('click', async () => {
-    const selected = [...document.querySelectorAll('#genre-options input:checked')].map((input) => input.value);
+  $('#seasonal-theme').addEventListener('change', async (event) => {
+    renderThemePreview(event.target.value);
     try {
-      render(await api('/api/settings', {method: 'POST', body: JSON.stringify({selected_genres: selected})}));
-      $('#genre-picker').hidden = true;
-    } catch (error) { $('#message, #playback-message').textContent = error.message; }
+      render(await api('/api/settings', {method: 'POST', body: JSON.stringify({seasonal_theme: event.target.value})}));
+      $('#settings-message').textContent = '';
+    } catch (error) {
+      event.target.value = lastState?.settings?.seasonal_theme || 'default';
+      renderThemePreview(event.target.value);
+      $('#settings-message').textContent = error.message;
+    }
+  });
+  $('#shutdown-server')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    if (!confirm('Encerrar o servidor e salvar a fila para a próxima vez?')) return;
+    if (!confirm('Confirma novamente? O servidor será encerrado para todos os celulares conectados.')) return;
+    button.disabled = true;
+    button.textContent = 'Salvando a fila...';
+    try {
+      await api('/api/shutdown', {method: 'POST', body: '{}'});
+      button.textContent = 'Fila salva; servidor encerrado.';
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = 'Tentar encerrar novamente';
+      $('#settings-message').textContent = error.message;
+    }
+  });
+  $('#settings-toggle').addEventListener('click', async () => {
+    unlockAlertAudio();
+    const menu = $('#settings-popover');
+    menu.hidden = !menu.hidden;
+    $('#settings-toggle').setAttribute('aria-expanded', String(!menu.hidden));
+    if (!menu.hidden && !$('#genre-options').children.length) {
+      try {
+        const data = await api('/api/genres');
+        const selected = lastState?.settings?.selected_genres || Object.keys(data.genres);
+        $('#genre-options').innerHTML = Object.entries(data.genres).map(([key, genre]) => `<label><input type="checkbox" value="${key}" ${selected.includes(key) ? 'checked' : ''}>${escapeHtml(genre.label)}</label>`).join('');
+      } catch (error) { $('#settings-message').textContent = error.message; }
+    }
+  });
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('.settings-menu')) return;
+    $('#settings-popover').hidden = true;
+    $('#settings-toggle').setAttribute('aria-expanded', 'false');
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    $('#settings-popover').hidden = true;
+    $('#settings-toggle').setAttribute('aria-expanded', 'false');
+  });
+  [['remote-can-reorder', 'remote_can_reorder'], ['remote-can-play', 'remote_can_play']].forEach(([id, key]) => {
+    $('#' + id).addEventListener('change', async (event) => {
+      try { render(await api('/api/settings', {method: 'POST', body: JSON.stringify({[key]: event.target.checked})})); }
+      catch (error) { $('#settings-message').textContent = error.message; }
+    });
   });
 }
 
 function searchResultsMarkup(results) {
-  return results.map((item) => `<article class="result"><img src="${item.thumbnail}" alt=""><div class="item-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.channel)}</small></div><button class="add" data-id="${item.id}" data-title="${escapeHtml(item.title)}" data-channel="${escapeHtml(item.channel)}">+</button></article>`).join('');
+  return results.map((item) => `<article class="result"><img src="${item.thumbnail}" alt=""><div class="item-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.channel)}</small></div><button class="add" data-id="${item.id}" data-title="${escapeHtml(item.title)}" data-channel="${escapeHtml(item.channel)}">Adicionar</button></article>`).join('');
 }
 
 function moreResultsMarkup(offset) {
-  return `<button class="more-results" data-offset="${offset}" type="button">+ Mais músicas</button>`;
+  return `<button class="more-results" data-offset="${offset}" type="button">Mais músicas</button>`;
 }
 
 function setupPanelSearch() {
@@ -354,13 +389,13 @@ function setupPanelSearch() {
     const button = event.target.closest('.add');
     if (!button) return;
     button.disabled = true;
-    try { await api('/api/queue', {method: 'POST', body: JSON.stringify({id: button.dataset.id, title: button.dataset.title, channel: button.dataset.channel, added_by: 'Painel'})}); button.textContent = '✓'; refresh(); }
+    try { await api('/api/queue', {method: 'POST', body: JSON.stringify({id: button.dataset.id, title: button.dataset.title, channel: button.dataset.channel, added_by: 'Painel'})}); button.textContent = 'Na fila'; refresh(); }
     catch (error) { button.disabled = false; $('#playback-message').textContent = error.message; }
   });
 }
 
 document.addEventListener('pointerdown', unlockAlertAudio);
-setupGenrePicker();
+setupGeneralSettings();
 const automaticButton = document.querySelector('[data-setting="random_on_empty"]');
 if (automaticButton) {
   const label = automaticButton.querySelector('b');
@@ -411,7 +446,7 @@ if ($('#search-form')) {
         id: button.dataset.id, title: button.dataset.title,
         channel: button.dataset.channel, added_by: 'Celular',
       })});
-      button.textContent = '✓';
+      button.textContent = 'Adicionada';
       button.classList.add('added');
       refresh();
     } catch (error) {
@@ -422,14 +457,9 @@ if ($('#search-form')) {
   $('#mini-list').addEventListener('click', handleQueueAction);
   refresh();
   setInterval(refresh, 3000);
-} else if (document.body.classList.contains('mini-panel')) {
-  setupMiniPanel();
-  refresh();
-  setInterval(refresh, 3000);
 } else {
   setupPanelSearch();
   setupVideoControls();
-  setupMiniVideoToggle();
   $('#next-btn').onclick = async () => {
     try { render(await api('/api/next', {method: 'POST', body: '{}'})); }
     catch (error) { $('#playback-message').textContent = error.message; }
