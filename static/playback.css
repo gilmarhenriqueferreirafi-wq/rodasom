@@ -45,6 +45,15 @@
 .player.audio-only iframe { opacity: 0; pointer-events: none; }
 .audio-banner { display: none; }
 
+#audio-visualizer-background { position: fixed; z-index: 0; inset: 0; display: block; width: 100%; height: 100%; opacity: .3; pointer-events: none; }
+#audio-spectrum-background { position: fixed; z-index: 0; inset: 0; display: block; width: 100%; height: 100%; opacity: .42; pointer-events: none; }
+
+.visualizer-toggle { min-height: 32px; padding: 5px 11px; border: 1px solid var(--line); background: linear-gradient(var(--panel-raised), var(--panel)); color: var(--ink); cursor: pointer; }
+.visualizer-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.visualizer-toggle:disabled { opacity: .55; cursor: wait; }
+.visualizer-status { min-width: 100%; color: var(--muted); }
+:root[data-season="jukebox"] .visualizer-toggle, :root[data-season="spectrum"] .visualizer-toggle, :root[data-season="explosion"] .visualizer-toggle { border-color: var(--season-detail); }
+
 .player.audio-only .audio-banner {
   position: absolute;
   inset: 0;

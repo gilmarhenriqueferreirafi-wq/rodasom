@@ -1,3 +1,5 @@
-yt-dlp>=2025.1.15
+yt-dlp[default]>=2025.11.12
 qrcode>=8.0
 pillow>=11.0
+numpy>=1.26
+soundcard>=0.4.6

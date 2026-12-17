@@ -1,12 +1,16 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
+set "VENV_PY=%~dp0.venv\Scripts\python.exe"
+set "APP_PY=%~dp0runtime\python\python.exe"
 
 rem RodaSom - instalador e inicializador para Windows.
 if /i "%~1"=="--run-server" goto run_server
 if /i "%~1"=="--firewall" goto firewall
 
 set "PY_CMD="
+if exist "%APP_PY%" goto use_app_python
+if exist "%VENV_PY%" goto use_venv
 where py >nul 2>&1
 if not errorlevel 1 set "PY_CMD=py"
 if not defined PY_CMD (
@@ -14,41 +18,29 @@ if not defined PY_CMD (
     if not errorlevel 1 set "PY_CMD=python"
 )
 if not defined PY_CMD goto ask_python
+goto ensure_venv
+
+:use_app_python
+set "PY_CMD=%APP_PY%"
+goto check_pip
+
+:use_venv
+set "PY_CMD=%VENV_PY%"
+goto check_pip
+
+:ensure_venv
+%PY_CMD% -m venv "%~dp0.venv"
+if errorlevel 1 goto install_failed
+set "PY_CMD=%VENV_PY%"
 
 :check_pip
 %PY_CMD% -m pip --version >nul 2>&1
 if errorlevel 1 goto ask_pip_install
-set "PIP_OUTDATED=%TEMP%\fila_pip_outdated.json"
-%PY_CMD% -m pip list --outdated --format=json --timeout 5 > "%PIP_OUTDATED%" 2>nul
-if errorlevel 1 (
-    echo Nao foi possivel consultar atualizacoes do pip agora; mantendo a versao instalada.
-    del /q "%PIP_OUTDATED%" >nul 2>&1
-    goto check_dependencies
-)
-%PY_CMD% -c "import json,pathlib; p=pathlib.Path(r'%PIP_OUTDATED%'); d=json.loads(p.read_text(encoding='utf-8')) if p.exists() and p.stat().st_size else []; raise SystemExit(0 if any(str(x.get('name','')).lower() == 'pip' for x in d) else 1)" >nul 2>&1
-if not errorlevel 1 set "PIP_NEEDS_UPDATE=1"
-del /q "%PIP_OUTDATED%" >nul 2>&1
-if not defined PIP_NEEDS_UPDATE goto check_dependencies
-
-echo.
-echo O pip esta ausente ou desatualizado.
-echo Atualizar o pip e obrigatorio para instalar dependencias corretamente.
-set "ANSWER="
-set /p "ANSWER=Atualizar o pip agora? (y,n): "
-if /i "!ANSWER!"=="y" goto update_pip
-if /i "!ANSWER!"=="n" goto stop_missing
-echo Responda somente y ou n.
-goto check_pip
-
-:update_pip
-%PY_CMD% -m pip install --upgrade pip
-if errorlevel 1 goto install_failed
-set "PIP_NEEDS_UPDATE="
 goto check_dependencies
 
 :check_dependencies
 set "NEED_DEPS=0"
-%PY_CMD% check_dependencies.py
+%PY_CMD% scripts\check_dependencies.py
 if errorlevel 1 set "NEED_DEPS=1"
 if "%NEED_DEPS%"=="0" goto check_firewall
 
@@ -63,8 +55,22 @@ echo Responda somente y ou n.
 goto check_dependencies
 
 :install_dependencies
+set "WHEELHOUSE=%~dp0wheelhouse-win-amd64-py313"
+%PY_CMD% -c "import struct,sys; raise SystemExit(0 if sys.platform == 'win32' and sys.version_info[:2] == (3,13) and struct.calcsize('P') == 8 else 1)" >nul 2>&1
+if errorlevel 1 goto install_online
+if exist "%WHEELHOUSE%\*.whl" goto install_offline
+:install_online
 %PY_CMD% -m pip install --upgrade -r requirements.txt
 if errorlevel 1 goto install_failed
+goto check_firewall
+
+:install_offline
+%PY_CMD% -m pip install --upgrade --no-index --find-links "%WHEELHOUSE%" -r requirements.txt
+if errorlevel 1 (
+    echo O wheelhouse nao tem todos os pacotes compativeis com este Python.
+    echo Complete a pasta wheelhouse-win-amd64-py313 ou remova-a para instalar pela internet.
+    goto install_failed
+)
 goto check_firewall
 
 :ask_python
@@ -86,10 +92,13 @@ if errorlevel 1 (
 )
 winget install --id Python.Python.3.13 -e --scope user --accept-source-agreements --accept-package-agreements
 if errorlevel 1 goto install_failed
-set "PY_CMD=py"
+set "PY_CMD=py -3.13"
 where py >nul 2>&1
-if errorlevel 1 set "PY_CMD=python"
-goto check_pip
+if errorlevel 1 (
+    set "PY_CMD=%LocalAppData%\Programs\Python\Python313\python.exe"
+    if not exist "!PY_CMD!" set "PY_CMD=python"
+)
+goto ensure_venv
 
 :ask_pip_install
 echo.
@@ -128,21 +137,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath 
 goto start_server
 
 :start_server
-echo.
-echo O Windows vai pedir permissao para ler a senha Wi-Fi salva e gerar o QR.
-powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '--run-server' -WorkingDirectory '%~dp0' -Verb RunAs"
-if errorlevel 1 goto install_failed
-exit /b
+rem Nao elevar o processo inteiro. Sem acesso a senha salva, app.py pede a senha no terminal.
+goto run_server
 
 :run_server
-set "PY_CMD="
-where py >nul 2>&1
-if not errorlevel 1 set "PY_CMD=py"
-if not defined PY_CMD (
-    where python >nul 2>&1
-    if not errorlevel 1 set "PY_CMD=python"
-)
-if not defined PY_CMD goto ask_python
+set "PY_CMD=%APP_PY%"
+if exist "%PY_CMD%" goto run_server_now
+set "PY_CMD=%VENV_PY%"
+if not exist "%PY_CMD%" goto stop_missing
+:run_server_now
 echo.
 echo.
 echo RodaSom rodando. Pressione Ctrl+C para salvar a fila e encerrar.

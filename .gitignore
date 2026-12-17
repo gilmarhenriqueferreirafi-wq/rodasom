@@ -13,5 +13,11 @@ ENV/
 *.log
 queue_state.json
 queue_state.tmp
+data/runtime/
+runtime/
+.portable-build/
+.portable-verify/
+dist/
+wheelhouse-win-amd64-py313/*.whl
 Thumbs.db
 desktop.ini

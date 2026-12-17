@@ -69,9 +69,22 @@
   --season-detail: #9b8be2;
 }
 
+:root[data-season="jukebox"][data-jukebox-palette="classic"] { --bg:#09121f; --panel:#12243b; --panel-raised:#1b3555; --ink:#f3f7ff; --muted:#bac8db; --line:#38516e; --accent:#53b9ff; --tomato:#79d8ff; --leaf:#92ebdd; --season-detail:#cceaff; }
+:root[data-season="jukebox"][data-jukebox-palette="teal"] { --bg:#09191e; --panel:#122c38; --panel-raised:#1b4050; --ink:#effaff; --muted:#b5d2df; --line:#386273; --accent:#55dcca; --tomato:#78cfff; --leaf:#a1e8f0; --season-detail:#c6fff4; }
+:root[data-season="jukebox"][data-jukebox-palette="berry"] { --bg:#161327; --panel:#24213d; --panel-raised:#343157; --ink:#f5f2ff; --muted:#c5c1df; --line:#514e78; --accent:#ad9bff; --tomato:#d7a4ff; --leaf:#93d8ff; --season-detail:#e3dcff; }
+:root[data-season="jukebox"][data-jukebox-palette="sunset"] { --bg:#1d1725; --panel:#30243e; --panel-raised:#493353; --ink:#fff3f5; --muted:#d8bfce; --line:#704f78; --accent:#ff8bc2; --tomato:#ffbb8b; --leaf:#8fddf0; --season-detail:#ffd2ec; }
+:root[data-season="jukebox"][data-jukebox-palette="blue"] { --bg:#081529; --panel:#102b4c; --panel-raised:#1b426d; --ink:#f0f7ff; --muted:#b8cde5; --line:#365f8a; --accent:#72aaff; --tomato:#7be0ff; --leaf:#8ce5d6; --season-detail:#d1e7ff; }
+:root[data-season="jukebox"][data-jukebox-palette="lime"] { --bg:#101d20; --panel:#1a3038; --panel-raised:#29454c; --ink:#f2fbf5; --muted:#c1d2c6; --line:#4d6a68; --accent:#a8e47e; --tomato:#72d8d0; --leaf:#c1f0a3; --season-detail:#e0ffca; }
+:root[data-season="spectrum"] { --bg:#090d16; --panel:#111824; --panel-raised:#1a2535; --ink:#f4f7ff; --muted:#b5bfd2; --line:#354153; --accent:#00e5ff; --tomato:#ff1744; --leaf:#7cff6b; --season-detail:#d500f9; }
+:root[data-season="explosion"] { --bg:#100c13; --panel:#1b151e; --panel-raised:#2a1d29; --ink:#fff7f1; --muted:#d4bec7; --line:#5a3844; --accent:#ff6d00; --tomato:#ff1744; --leaf:#00e5ff; --season-detail:#ffe000; }
+
 :root[data-season="christmas"] body { background: radial-gradient(ellipse at 50% 0%, #294632 0, var(--bg) 58%); }
 :root[data-season="new-year"] body { background: radial-gradient(ellipse at 50% 0%, #263a5c 0, var(--bg) 62%); }
 :root[data-season="carnival"] body { background: radial-gradient(ellipse at 50% 0%, #433057 0, var(--bg) 62%); }
+:root[data-season="jukebox"] body { background: radial-gradient(ellipse at 50% 0%, var(--panel-raised) 0, var(--bg) 68%); }
+:root[data-season="spectrum"] body { background: radial-gradient(ellipse at 50% 0%, #182133 0, var(--bg) 70%); }
+:root[data-season="explosion"] body { background: radial-gradient(ellipse at 50% 45%, #321a27 0, var(--bg) 70%); }
+:root[data-season="jukebox"] .brand-dot { box-shadow: 0 0 0 4px var(--panel), 0 0 14px var(--accent); }
 
 .seasonal-scene { position: fixed; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; }
 .seasonal-scene img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }

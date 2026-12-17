@@ -6,7 +6,7 @@ Servidor local para controlar uma fila de músicas do YouTube em tempo real. Pes
 
 ## O que instalar
 
-No Windows, execute `iniciar-fila.cmd`. O assistente verifica se o Python existe e oferece instalar pelo `winget` caso esteja ausente. Antes de instalar qualquer coisa, ele verifica se o `pip` e cada dependência estão ausentes ou desatualizados; só oferece a atualização quando necessário. Ao iniciar o servidor, o Windows pede permissão de administrador para permitir a leitura da senha Wi-Fi salva. Depois da autorização, o RodaSom abre em um único terminal; `Ctrl+C` salva a fila e encerra o servidor.
+No Windows, execute `iniciar-fila.cmd`. O assistente verifica se o Python existe e oferece instalar pelo `winget` caso esteja ausente. Antes de instalar qualquer coisa, ele verifica se o `pip` e cada dependência estão ausentes ou desatualizados; só oferece a atualização quando necessário. O RodaSom abre em um único terminal; `Ctrl+C` salva a fila e encerra o servidor. Se o Windows não permitir ler a senha Wi-Fi salva, o programa pede que você a informe no terminal para montar o QR.
 
 Todas essas etapas são perguntadas com `(y,n)`. Responder `y` é obrigatório para a função correspondente funcionar:
 
@@ -30,7 +30,7 @@ Para gerar também um QR code que conecta o celular ao Wi-Fi:
 py app.py --wifi-name "Minha Rede" --wifi-password "minha-senha"
 ```
 
-Para ler automaticamente a senha salva da rede atual, inicie pelo `iniciar-fila.cmd` e aceite o pedido de administrador. Executar `py app.py` diretamente não solicita essa permissão.
+Ao iniciar pelo `iniciar-fila.cmd`, o programa tenta ler a senha salva da rede atual e, se o Windows não liberar o acesso, pede a senha no terminal. Também é possível informar `--wifi-name` e `--wifi-password` ao executar `py app.py`.
 
 ## Endereços
 
@@ -56,6 +56,20 @@ As dependências estão em `requirements.txt`:
 
 - `yt-dlp` para pesquisar vídeos no YouTube.
 - `qrcode` e `pillow` para gerar os QR codes.
+
+## Pacote portátil para Windows
+
+Para montar uma cópia pronta para guardar e executar sem instalar Python no computador de destino, conecte-se à internet no computador de montagem e execute no PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\empacotar-portable.ps1
+```
+
+O ZIP em `dist\RodaSom-portable.zip` inclui o projeto, Python 3.13, Deno, as bibliotecas Python e os wheels para futuras instalações offline. Extraia o ZIP e execute `iniciar-fila.cmd`. O pacote é para Windows 64-bit; o Python portátil e o Deno ficam dentro da pasta do app, sem alterar o PATH global.
+
+Para baixar versões novas das bibliotecas e atualizar o pacote, use `powershell -ExecutionPolicy Bypass -File .\scripts\empacotar-portable.ps1 -AtualizarDependencias` enquanto estiver online. Sem essa opção, o empacotador reaproveita o wheelhouse e os runtimes locais.
+
+O JavaScript da interface roda no navegador. O Deno incluído é usado pelo `yt-dlp` para processar o YouTube. O wheelhouse fica em `wheelhouse-win-amd64-py313` e só contém wheels gerados durante a montagem do pacote.
 
 ## Licença
 

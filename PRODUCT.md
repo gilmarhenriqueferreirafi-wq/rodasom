@@ -28,13 +28,19 @@ O servidor é iniciado no Windows pelo `iniciar-fila.cmd` ou manualmente com Pyt
 - O controle remoto em `/remote` permite pesquisar faixas e acompanhar a fila; permissões definem se os celulares podem reordenar ou selecionar a faixa atual.
 - `/conectar` oferece acesso ao controle remoto e ao QR do Wi-Fi quando os dados estão disponíveis.
 - O servidor depende de acesso à internet para os recursos do YouTube; o acesso dos celulares é pela rede local.
-- O acesso à senha Wi-Fi salva no Windows pode depender das permissões de localização e do sistema.
+- A leitura da senha Wi-Fi salva no Windows pode falhar conforme as permissões do sistema; nesse caso, o terminal pede a senha para gerar o QR.
 
 ## Evidence on Hand
 
 - README e instruções de inicialização: `README.md`, `iniciar-fila.cmd`.
 - Código do servidor e páginas: `app.py`, `static/index.html`, `static/remote.html`, `static/connect.html`.
 - A interface existente confirma os controles da fila, preferências gerais, gêneros e modo somente áudio.
+
+## Runtime Layout
+
+- Código Python em `src/`; `app.py` na raiz preserva o comando antigo.
+- Interface em `static/`; dependências em `requirements.txt`; verificação e empacotamento em `scripts/`.
+- A distribuição portátil guarda Python e Deno em `runtime/`, wheels em `wheelhouse-win-amd64-py313` e a fila em `data/runtime/`.
 
 ## Product Principles
 
