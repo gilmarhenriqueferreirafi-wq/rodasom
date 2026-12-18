@@ -1,39 +1,46 @@
-.qr-grid { display: grid; width: min(100%, 460px); }
+.qr-grid { display: grid; gap: 10px; width: min(100%, 400px); min-width: 0; }
 
 .qr-card {
   display: flex;
+  width: 100%;
+  min-width: 0;
   align-items: center;
-  gap: 20px;
-  padding: 20px;
+  gap: 14px;
+  padding: 14px;
   border: 1px solid var(--line);
   background: var(--panel);
 }
 
 .qr-card img {
   display: block;
-  flex: 0 0 190px;
-  width: 190px;
+  flex: 0 0 148px;
+  width: 148px;
   aspect-ratio: 1;
   object-fit: contain;
   background: #fff;
 }
 
+.qr-card img[hidden] { display: none; }
+
 .qr-card span {
   display: block;
   color: var(--muted);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .12em;
+  font-weight: 500;
+  letter-spacing: .02em;
 }
 
 .qr-card b {
   display: block;
-  margin: 8px 0 6px;
-  color: var(--accent);
+  margin: 6px 0 5px;
+  color: var(--ink);
   font-family: var(--display);
-  font-size: 26px;
+  font-size: 22px;
+  font-weight: 500;
   line-height: 1;
 }
+
+.qr-card > div { flex: 1 1 0; min-width: 0; }
 
 .qr-card small { display: block; color: var(--muted); font-size: 13px; line-height: 1.45; }
 
@@ -58,15 +65,9 @@
 
 .connect-button:hover { border-color: var(--accent); }
 .connect-button span { color: var(--accent); font-size: 20px; }
-.wifi-option summary::-webkit-details-marker { display: none; }
-.wifi-option img { display: block; width: min(100%, 260px); margin: 20px auto; background: white; }
-.wifi-unavailable { display: none; color: var(--muted); font-size: 13px; line-height: 1.6; }
-.wifi-option img[src=""] { display: none; }
-.wifi-option img[src=""] + .wifi-unavailable { display: block; }
-
 @media (max-width: 520px) {
   .qr-grid { width: 100%; }
-  .qr-card { gap: 14px; padding: 14px; }
+  .qr-card { gap: 12px; padding: 12px; }
   .qr-card img { flex-basis: 138px; width: 138px; }
   .qr-card b { font-size: 22px; }
   .connect-options { padding-top: 44px; }

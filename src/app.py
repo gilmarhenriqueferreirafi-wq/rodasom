@@ -5,7 +5,6 @@ import socket
 import threading
 import argparse
 import webbrowser
-import subprocess
 import base64
 import random
 import time
@@ -13,6 +12,9 @@ import ctypes
 import sys
 import math
 import shutil
+import subprocess
+import unicodedata
+from html import escape
 from datetime import datetime, timezone
 from io import BytesIO
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,13 +23,21 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
-GENRES_PATH = ROOT / "genres.json"
-CONFIG_HISTORY_PATH = ROOT / "config_history.json"
+GENRES_PATH = ROOT / "config" / "genres.json"
+LEGACY_GENRES_PATH = ROOT / "genres.json"
+if not GENRES_PATH.is_file() and LEGACY_GENRES_PATH.is_file():
+    GENRES_PATH = LEGACY_GENRES_PATH
+CONFIG_HISTORY_PATH = ROOT / "data" / "config_history.json"
+LEGACY_CONFIG_HISTORY_PATH = ROOT / "config_history.json"
+if not CONFIG_HISTORY_PATH.is_file() and LEGACY_CONFIG_HISTORY_PATH.is_file():
+    CONFIG_HISTORY_PATH = LEGACY_CONFIG_HISTORY_PATH
 QUEUE_STATE_PATH = ROOT / "data" / "runtime" / "queue_state.json"
 LEGACY_QUEUE_STATE_PATH = ROOT / "queue_state.json"
 PORT = int(os.environ.get("PORT", "8080"))
 ENABLE_SHUTDOWN_BUTTON = True  # Set False to hide and disable the shutdown button.
-SEASONAL_THEMES = {"default", "christmas", "new-year", "carnival", "jukebox", "spectrum", "explosion"}
+SEASONAL_THEMES = {"default", "jukebox", "spectrum", "explosion"}
+LEGACY_GENRES = {"pagode", "sertanejo", "funk", "mpb", "rock", "forro", "samba", "bossa_nova", "axe", "piseiro", "arrocha", "trap", "rap", "gospel", "reggae", "tecnobrega", "indie"}
+LEGACY_GENRE_ALIASES = {"funk": "funk_atual", "rock": "rock_brasileiro"}
 DEFAULT_SPECTRUM_COLORS = "#FF1744,#FF3D00,#FF6D00,#FF9100,#FFB300,#FFCA28,#FFEA00,#C6FF00,#76FF03,#00E676,#00C853,#00BFA5,#1DE9B6,#00E5FF,#00B8D4,#03A9F4,#2196F3,#2979FF,#304FFE,#3D5AFE,#651FFF,#7C4DFF,#9C27B0,#D500F9,#E040FB,#F50057,#FF4081,#F06292,#FF80AB,#FF5252,#FFFFFF"
 DEFAULT_VISUALIZER_SENSITIVITY = {"jukebox": 1.0, "spectrum": 1.0, "explosion": 1.0}
 
@@ -77,14 +87,19 @@ def load_saved_settings():
         if entry.get("category") in ("genres", "queue") and isinstance(entry.get("values"), dict):
             saved.update(entry["values"])
     saved.pop("mini_show_video", None)
-    if not isinstance(saved.get("seasonal_auto"), bool):
-        saved["seasonal_auto"] = True
+    if not isinstance(saved.get("visualizer_auto_start"), bool):
+        saved["visualizer_auto_start"] = False
     if saved.get("seasonal_theme") not in SEASONAL_THEMES:
         saved["seasonal_theme"] = "default"
     saved["spectrum_colors"] = normalize_spectrum_colors(saved.get("spectrum_colors")) or DEFAULT_SPECTRUM_COLORS
     saved["visualizer_sensitivity"] = normalize_visualizer_sensitivity(saved.get("visualizer_sensitivity"))
     if isinstance(saved.get("selected_genres"), list):
-        saved["selected_genres"] = [name for name in saved["selected_genres"] if name in GENRES] or list(GENRES)
+        selected = saved["selected_genres"]
+        if set(selected) == LEGACY_GENRES:
+            saved["selected_genres"] = list(GENRES)
+        else:
+            selected = [LEGACY_GENRE_ALIASES.get(name, name) for name in selected]
+            saved["selected_genres"] = list(dict.fromkeys(name for name in selected if name in GENRES)) or list(GENRES)
     return saved
 
 def load_saved_queue():
@@ -122,13 +137,13 @@ state = {
     "current": saved_current,
     "settings": {"repeat": False, "shuffle": False, "auto_play": True, "random_on_empty": False,
                  "remote_can_reorder": True, "remote_can_play": True,
-                 "seasonal_auto": True, "seasonal_theme": "default", "spectrum_colors": DEFAULT_SPECTRUM_COLORS,
+                 "visualizer_auto_start": False, "seasonal_theme": "default", "spectrum_colors": DEFAULT_SPECTRUM_COLORS,
                  "visualizer_sensitivity": dict(DEFAULT_VISUALIZER_SENSITIVITY),
                  "selected_genres": list(GENRES)},
 }
 state["settings"].update(saved_settings)
 lock = threading.Lock()
-runtime = {"remote_url": "", "connect_qr": "", "wifi_qr": ""}
+runtime = {"remote_url": "", "remote_qr": "", "wifi_qr": "", "wifi_status": ""}
 audio_condition = threading.Condition()
 audio_capture = {"running": False, "error": None, "packet": None, "version": 0, "clients": 0, "stop": None, "thread": None}
 
@@ -282,6 +297,7 @@ def append_config_history(category, values):
     except (FileNotFoundError, json.JSONDecodeError):
         history = []
     history.append({"timestamp": datetime.now(timezone.utc).isoformat(), "category": category, "values": values})
+    CONFIG_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_HISTORY_PATH.write_text(json.dumps(history[-200:], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -463,8 +479,10 @@ class Handler(BaseHTTPRequestHandler):
         raw = path.read_bytes()
         if html_context:
             raw = raw.decode("utf-8")
-            raw = raw.replace("__CONNECT_QR__", runtime["connect_qr"])
+            raw = raw.replace("__REMOTE_QR__", runtime["remote_qr"])
             raw = raw.replace("__WIFI_QR__", runtime["wifi_qr"])
+            raw = raw.replace("__WIFI_QR_HIDDEN__", "" if runtime["wifi_qr"] else "hidden")
+            raw = raw.replace("__WIFI_STATUS__", escape(runtime["wifi_status"]))
             raw = raw.replace("__ENABLE_SHUTDOWN_BUTTON__", str(ENABLE_SHUTDOWN_BUTTON).lower())
             raw = raw.encode("utf-8")
         self.send_response(200)
@@ -564,7 +582,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_json({"error": "Sensibilidade dos visualizadores inválida"}, 400)
                     data["visualizer_sensitivity"] = normalize_visualizer_sensitivity(data["visualizer_sensitivity"])
                 with lock:
-                    for key in ("repeat", "shuffle", "auto_play", "random_on_empty", "remote_can_reorder", "remote_can_play", "seasonal_auto"):
+                    for key in ("repeat", "shuffle", "auto_play", "random_on_empty", "remote_can_reorder", "remote_can_play", "visualizer_auto_start"):
                         if key in data:
                             state["settings"][key] = bool(data[key])
                     if "seasonal_theme" in data:
@@ -586,7 +604,7 @@ class Handler(BaseHTTPRequestHandler):
                             return self.send_json({"error": "Marque pelo menos um gênero"}, 400)
                         state["settings"]["selected_genres"] = selected
                     append_config_history("genres", {"selected_genres": list(state["settings"]["selected_genres"])})
-                    append_config_history("queue", {key: state["settings"][key] for key in ("repeat", "shuffle", "auto_play", "random_on_empty", "remote_can_reorder", "remote_can_play", "seasonal_auto", "seasonal_theme", "spectrum_colors", "visualizer_sensitivity")})
+                    append_config_history("queue", {key: state["settings"][key] for key in ("repeat", "shuffle", "auto_play", "random_on_empty", "remote_can_reorder", "remote_can_play", "visualizer_auto_start", "seasonal_theme", "spectrum_colors", "visualizer_sensitivity")})
                     payload = snapshot()
                 return self.send_json(payload)
             if parsed.path == "/api/clear":
@@ -698,7 +716,8 @@ def random_youtube_music():
     selected = [name for name in selected if name in GENRES] or list(GENRES)
     genre = random.choice(selected)
     artist = random.choice(GENRES[genre]["artistas"])
-    query = f"{artist} {GENRES[genre]['label']} música brasileira"
+    search_term = GENRES[genre].get("busca") or f"{GENRES[genre]['label']} música brasileira"
+    query = f"{artist} {search_term}"
     options = youtube_options(extract_flat=True, skip_download=True)
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(f"ytsearch20:{query}", download=False)
@@ -731,30 +750,65 @@ def refresh_remote_address():
     ip = local_ip()
     runtime["remote_url"] = f"http://{ip}:{PORT}/remote"
     try:
-        runtime["connect_qr"] = qr_data_uri(f"http://{ip}:{PORT}/conectar")
+        runtime["remote_qr"] = qr_data_uri(runtime["remote_url"])
     except ImportError:
-        runtime["connect_qr"] = ""
+        runtime["remote_qr"] = ""
+    refresh_wifi_qr()
 
 
-def connected_wifi_name():
+def netsh_field(output, *labels):
+    wanted = {"".join(char for char in unicodedata.normalize("NFKD", label.lower()) if not unicodedata.combining(char)) for label in labels}
+    for line in output.splitlines():
+        name, separator, value = line.partition(":")
+        normalized = "".join(char for char in unicodedata.normalize("NFKD", name.strip().lower()) if not unicodedata.combining(char))
+        if separator and normalized in wanted:
+            return value.strip()
+    return ""
+
+
+def wifi_qr_payload(ssid, authentication, password):
+    auth = authentication.lower()
+    if "open" in auth or "aberta" in auth:
+        kind = "nopass"
+    elif "wep" in auth:
+        kind = "WEP"
+        if not password:
+            raise ValueError("Não foi possível ler a senha salva desta rede Wi-Fi.")
+    elif any(marker in auth for marker in ("wpa", "personal", "pessoal", "psk")) or password:
+        kind = "WPA"
+        if not password:
+            raise ValueError("Não foi possível ler a senha salva desta rede Wi-Fi.")
+    else:
+        raise ValueError("O tipo de segurança desta rede não permite criar um QR de conexão automática.")
+
+    def escaped(value):
+        return "".join("\\" + char if char in "\\;,:"
+                       else char for char in value)
+
+    payload = f"WIFI:T:{kind};S:{escaped(ssid)};"
+    if kind != "nopass":
+        payload += f"P:{escaped(password)};"
+    return payload + ";"
+
+
+def refresh_wifi_qr():
+    runtime["wifi_qr"] = ""
     if os.name != "nt":
-        return None
+        runtime["wifi_status"] = "A detecção automática do Wi-Fi está disponível no Windows."
+        return
     try:
-        result = subprocess.run(
-            ["netsh", "wlan", "show", "interfaces"], capture_output=True,
-            text=True, encoding="utf-8", errors="replace", timeout=5, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    for line in result.stdout.splitlines():
-        match = re.match(r"\s*SSID\s*:\s*(.*?)\s*$", line, re.IGNORECASE)
-        if match and match.group(1) and "bssid" not in line.casefold():
-            return match.group(1)
-    return None
+        result = subprocess.run(["netsh", "wlan", "show", "interfaces"], capture_output=True, text=True, errors="replace", timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        ssid = netsh_field(result.stdout, "SSID") if result.returncode == 0 else ""
+        if not ssid:
+            raise ValueError("Não foi possível identificar uma rede Wi-Fi ativa neste computador.")
+        authentication = netsh_field(result.stdout, "Authentication", "Autenticação")
+        profile = subprocess.run(["netsh", "wlan", "show", "profile", f"name={ssid}", "key=clear"], capture_output=True, text=True, errors="replace", timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        password = netsh_field(profile.stdout, "Key Content", "Conteúdo da Chave", "Conteudo da Chave") if profile.returncode == 0 else ""
+        runtime["wifi_qr"] = qr_data_uri(wifi_qr_payload(ssid, authentication, password))
+        runtime["wifi_status"] = f"Rede detectada: {ssid}"
+    except (OSError, subprocess.SubprocessError, ValueError, ImportError) as exc:
+        runtime["wifi_status"] = str(exc) or "Não foi possível gerar o QR do Wi-Fi."
 
-
-def wifi_escape(value):
-    return re.sub(r"([\\;,:\"])", r"\\\1", value)
 
 
 def qr_data_uri(value):
@@ -765,58 +819,21 @@ def qr_data_uri(value):
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def saved_wifi_password(ssid):
-    if os.name != "nt" or not ssid:
-        return None
-    try:
-        result = subprocess.run(
-            ["netsh", "wlan", "show", "profile", f"name={ssid}", "key=clear"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=5, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    for line in result.stdout.splitlines():
-        match = re.match(r"\s*(?:Key Content|Conte[uú]do da Chave)\s*:\s*(.*?)\s*$", line, re.IGNORECASE)
-        if match and match.group(1):
-            return match.group(1)
-    return None
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="RodaSom — fila compartilhada de músicas")
-    parser.add_argument("--wifi-name", help="Nome (SSID), detectado automaticamente se omitido")
-    parser.add_argument("--wifi-password", default=os.environ.get("FILA_WIFI_PASSWORD"), help="Senha da rede Wi-Fi para gerar o QR")
-    parser.add_argument("--wifi-security", default="WPA", choices=["WPA", "WEP", "nopass"])
     parser.add_argument("--open-browser", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    wifi_name = args.wifi_name or connected_wifi_name()
-    wifi_password = args.wifi_password or saved_wifi_password(wifi_name)
-    if wifi_name and not wifi_password and args.wifi_security != "nopass":
-        try:
-            wifi_password = input(f"Senha da rede {wifi_name} (necessária para criar o QR Wi-Fi): ").strip()
-        except EOFError:
-            wifi_password = None
     ip = local_ip()
     runtime["remote_url"] = f"http://{ip}:{PORT}/remote"
-    if wifi_name and (wifi_password or args.wifi_security == "nopass"):
-        try:
-            import qrcode
-            payload = f"WIFI:T:{args.wifi_security};S:{wifi_escape(wifi_name)};P:{wifi_escape(wifi_password or '')};;"
-            runtime["wifi_qr"] = qr_data_uri(payload)
-        except ImportError:
-            print("Aviso: instale qrcode com: py -m pip install -r requirements.txt")
     try:
         import qrcode
-        runtime["connect_qr"] = qr_data_uri(f"http://{ip}:{PORT}/conectar")
+        runtime["remote_qr"] = qr_data_uri(runtime["remote_url"])
     except ImportError:
         pass
     server = RodaSomHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"RodaSom · Painel: http://localhost:{PORT}/")
     print(f"Celulares: {runtime['remote_url']}")
-    if wifi_name:
-        print(f"Rede Wi-Fi detectada: {wifi_name}")
-    print("QR do Wi-Fi: ativo" if runtime["wifi_qr"] else "QR do Wi-Fi: indisponível (sem senha salva ou informada)")
     print("Pressione Ctrl+C para encerrar.")
     if args.open_browser:
         threading.Timer(1, lambda: webbrowser.open(f"http://localhost:{PORT}/")).start()

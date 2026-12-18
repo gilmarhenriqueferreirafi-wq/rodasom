@@ -10,6 +10,7 @@ queueStyles.href = '/static/queue.css';
 document.head.appendChild(queueStyles);
 let lastState = null;
 let activeTrackKey = null;
+let resumeTrackKey = null;
 let ytPlayer = null;
 let ytApiReady = false;
 let endRequestFor = null;
@@ -21,6 +22,7 @@ let visualizerBassDropPulse = 0;
 let visualizerSpectrum = new Array(31).fill(0);
 let visualizerSensitivity = {jukebox: 1, spectrum: 1, explosion: 1};
 let visualizerMode = null;
+let visualizerAutoStartAttempted = false;
 let spectrumContext = null;
 let spectrumColors = ['#FF1744', '#FF3D00', '#FF6D00', '#FF9100', '#FFB300', '#FFCA28', '#FFEA00', '#C6FF00', '#76FF03', '#00E676', '#00C853', '#00BFA5', '#1DE9B6', '#00E5FF', '#00B8D4', '#03A9F4', '#2196F3', '#2979FF', '#304FFE', '#3D5AFE', '#651FFF', '#7C4DFF', '#9C27B0', '#D500F9', '#E040FB', '#F50057', '#FF4081', '#F06292', '#FF80AB', '#FF5252', '#FFFFFF'];
 const explosionColors = [...spectrumColors];
@@ -59,13 +61,34 @@ function itemMarkup(item, index, options = {}) {
   const reorderable = Boolean(options.reorderable);
   const selectable = options.selectable !== false;
   const by = item.added_by ? ` · por ${escapeHtml(item.added_by)}` : '';
-  const controls = reorderable ? `<div class="reorder-controls"><button class="move-up" data-index="${index}" aria-label="Mover para cima" ${index === 0 ? 'disabled' : ''}>↑</button><button class="move-down" data-index="${index}" aria-label="Mover para baixo" ${index === lastState.queue.length - 1 ? 'disabled' : ''}>↓</button></div>` : '';
+  const controls = reorderable ? `<div class="reorder-controls"><button type="button" class="move-up" data-index="${index}" aria-label="Mover para cima" ${index === 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button><button type="button" class="move-down" data-index="${index}" aria-label="Mover para baixo" ${index === lastState.queue.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button></div>` : '';
   const active = lastState.current === index ? ' active' : '';
-  return `<article class="queue-item${active}${selectable ? ' selectable' : ''}"${selectable ? ` data-select-index="${index}"` : ''}${reorderable ? ' draggable="true"' : ''}><img src="${item.thumbnail}" alt=""><div class="item-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.channel || 'YouTube')}${by}</small></div>${controls}${removable ? `<button class="remove" data-index="${index}" aria-label="Remover">×</button>` : ''}</article>`;
+  return `<article class="queue-item${active}${selectable ? ' selectable' : ''}"${selectable ? ` data-select-index="${index}"` : ''}${reorderable ? ' draggable="true"' : ''}><img src="${item.thumbnail}" alt=""><div class="item-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.channel || 'YouTube')}${by}</small></div>${controls}${removable ? `<button type="button" class="remove" data-index="${index}" aria-label="Remover da fila"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>` : ''}</article>`;
 }
 
 function playerKey(item) {
   return item ? item.id : null;
+}
+
+function savedPlaybackPosition(trackKey) {
+  try {
+    const saved = JSON.parse(localStorage.getItem('fila-playback-position') || 'null');
+    const position = Number(saved?.position);
+    return saved?.id === trackKey && Number.isFinite(position) && position > 0 ? position : 0;
+  } catch { return 0; }
+}
+
+function rememberPlaybackPosition(trackKey, position) {
+  try { localStorage.setItem('fila-playback-position', JSON.stringify({id: trackKey, position})); }
+  catch { /* Storage can be disabled by the browser. */ }
+}
+
+function savePlaybackPosition() {
+  if (!ytPlayer || !activeTrackKey || typeof ytPlayer.getCurrentTime !== 'function') return;
+  try {
+    const position = Number(ytPlayer.getCurrentTime());
+    if (Number.isFinite(position) && position >= 0) rememberPlaybackPosition(activeTrackKey, position);
+  } catch { /* The YouTube player may be transitioning between tracks. */ }
 }
 
 function mountCurrentTrack() {
@@ -80,10 +103,13 @@ function mountCurrentTrack() {
     return;
   }
   if (key === activeTrackKey) return;
+  const startSeconds = key === resumeTrackKey ? savedPlaybackPosition(key) : 0;
+  resumeTrackKey = null;
+  if (!startSeconds) rememberPlaybackPosition(key, 0);
   activeTrackKey = key;
   endRequestFor = null;
   if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
-    ytPlayer.loadVideoById(item.id);
+    ytPlayer.loadVideoById({videoId: item.id, startSeconds});
     return;
   }
   $('#player').innerHTML = '<div id="youtube-player"></div>';
@@ -91,7 +117,11 @@ function mountCurrentTrack() {
     videoId: item.id,
     playerVars: {autoplay: 1, playsinline: 1, rel: 0, enablejsapi: 1},
     events: {
-      onReady: (event) => { event.target.playVideo(); applyVideoPreferences(); },
+      onReady: (event) => {
+        if (startSeconds > 0) event.target.seekTo(startSeconds, true);
+        event.target.playVideo();
+        applyVideoPreferences();
+      },
       onStateChange: handlePlayerState,
       onError: () => {
         const message = $('#playback-message');
@@ -143,18 +173,11 @@ function setupVideoControls() {
 
 function setupAudioVisualizerControl() {
   if (!$('.video-settings')) return;
-  const button = document.createElement('button');
-  button.id = 'audio-visualizer-toggle';
-  button.className = 'visualizer-toggle';
-  button.type = 'button';
-  button.textContent = 'Analisar áudio do PC';
-  button.hidden = true;
   const status = document.createElement('span');
   status.id = 'audio-visualizer-status';
   status.className = 'visualizer-status';
   status.setAttribute('role', 'status');
-  $('.video-settings').append(button, status);
-  button.addEventListener('click', toggleAudioVisualizer);
+  $('.video-settings').append(status);
 }
 
 function initializeAlchemyRenderer(canvas) {
@@ -311,17 +334,16 @@ function releaseAlchemyRenderer() {
 
 function syncWmpVisualizer(settings) {
   if (document.activeElement !== $('#spectrum-colors')) spectrumColors = normalizeSpectrumColors(settings.spectrum_colors) || spectrumColors;
-  const theme = settings.seasonal_auto === false ? settings.seasonal_theme : 'default';
+  const theme = settings.seasonal_theme || 'default';
   const mode = ['jukebox', 'spectrum', 'explosion'].includes(theme) ? theme : null;
-  const button = $('#audio-visualizer-toggle');
-  if (!button) return;
-  button.hidden = !mode;
+  if (!$('#audio-visualizer-status')) return;
   if (!mode) {
     if (visualizerStream) stopAudioVisualizer('');
     releaseAlchemyRenderer();
     $('#audio-spectrum-background')?.remove();
     spectrumContext = null;
     visualizerMode = null;
+    visualizerAutoStartAttempted = false;
     return;
   }
   const canvasMode = mode === 'spectrum';
@@ -338,29 +360,41 @@ function syncWmpVisualizer(settings) {
     visualizerMode = mode;
   }
   if (canvasMode) {
-    button.disabled = !spectrumContext;
-    button.textContent = visualizerStream ? 'Parar visualização' : 'Iniciar espectro · 31 canais';
-    const status = $('#audio-visualizer-status');
-    if (status && !visualizerStream && !status.textContent) status.textContent = '31 faixas de frequência em cores hex; altura e brilho acompanham a música.';
+    if (settings.visualizer_auto_start !== true && !visualizerStream) {
+      statusMessage('Visualizador desligado.');
+      return;
+    }
+    if (!spectrumContext) {
+      statusMessage('Este navegador n\u00e3o conseguiu abrir o espectro de a\u00fadio.');
+      return;
+    }
+    if (settings.visualizer_auto_start && !visualizerStream && !visualizerAutoStartAttempted && spectrumContext) {
+      visualizerAutoStartAttempted = true;
+      toggleAudioVisualizer();
+    }
     return;
   }
   if (!$('#audio-visualizer-background')) document.body.insertAdjacentHTML('beforeend', '<canvas id="audio-visualizer-background" aria-hidden="true"></canvas>');
   if (!visualizerInitAttempted && !initializeAlchemyRenderer($('#audio-visualizer-background'))) {
-    button.disabled = true;
-    statusMessage('Este navegador não conseguiu iniciar a renderização WebGL.');
+    statusMessage('Este navegador n\u00e3o conseguiu iniciar a renderiza\u00e7\u00e3o WebGL.');
     return;
   }
   if (!visualizerGl) {
-    button.disabled = true;
-    statusMessage('Este navegador não conseguiu iniciar a renderização WebGL.');
+    statusMessage('Este navegador n\u00e3o conseguiu iniciar a renderiza\u00e7\u00e3o WebGL.');
     return;
   }
-  button.disabled = false;
-  button.textContent = visualizerStream ? 'Parar visualização' : mode === 'explosion' ? 'Iniciar explosão sonora' : 'Iniciar Alchemy · WMP 9';
   const status = $('#audio-visualizer-status');
+  if (settings.visualizer_auto_start !== true) {
+    if (status && !visualizerStream) status.textContent = 'Visualizador desligado.';
+    return;
+  }
   if (status && !visualizerStream && !status.textContent) status.textContent = mode === 'explosion'
-    ? 'Graves puxam o fundo para o núcleo; as batidas lançam ondas de energia.'
-    : 'Analisa o áudio de saída do PC enquanto estiver ligada. O som não é gravado nem enviado pela rede.';
+    ? 'Graves puxam o fundo para o n\u00facleo; as batidas lan\u00e7am ondas de energia.'
+    : 'Analisa o \u00e1udio de sa\u00edda do PC enquanto estiver ligado.';
+  if (!visualizerStream && !visualizerAutoStartAttempted) {
+    visualizerAutoStartAttempted = true;
+    toggleAudioVisualizer();
+  }
 }
 
 function statusMessage(message) {
@@ -370,12 +404,10 @@ function statusMessage(message) {
 
 async function toggleAudioVisualizer() {
   const status = $('#audio-visualizer-status');
-  const button = $('#audio-visualizer-toggle');
   if (visualizerStream) {
-    stopAudioVisualizer('Analise do audio encerrada.');
+    stopAudioVisualizer('An\u00e1lise do \u00e1udio encerrada.');
     return;
   }
-  button.disabled = true;
   status.textContent = visualizerMode === 'spectrum' ? 'Iniciando espectro de áudio...'
     : visualizerMode === 'explosion' ? 'Iniciando impactos e batidas...'
       : 'Iniciando captura de áudio do PC...';
@@ -415,8 +447,6 @@ async function toggleAudioVisualizer() {
     drawAudioVisualizer();
   } catch (error) {
     status.textContent = error.message || 'Nao foi possivel iniciar a analise de audio local.';
-  } finally {
-    button.disabled = false;
   }
 }
 
@@ -448,8 +478,6 @@ function stopAudioVisualizer(message, notifyServer = true) {
   const spectrumCanvas = $('#audio-spectrum-background');
   if (spectrumCanvas && spectrumContext) spectrumContext.clearRect(0, 0, spectrumCanvas.width, spectrumCanvas.height);
   if (wasActive && notifyServer) api('/api/visualizer/stop', {method: 'POST', body: '{}'}).catch(() => {});
-  const button = $('#audio-visualizer-toggle');
-  if (button) button.textContent = visualizerMode === 'explosion' ? 'Iniciar explosão sonora' : visualizerMode === 'spectrum' ? 'Iniciar espectro · 31 canais' : 'Analisar áudio do PC';
   if ($('#audio-visualizer-status')) $('#audio-visualizer-status').textContent = message;
 }
 
@@ -638,6 +666,7 @@ async function restoreVideoPreferences() {
 }
 
 async function handlePlayerState(event) {
+  savePlaybackPosition();
   updateAudioOnlyButton();
   if (event.data !== YT.PlayerState.ENDED || !lastState) return;
   const settings = lastState.settings || {};
@@ -660,6 +689,7 @@ async function handlePlayerState(event) {
 }
 
 function render(state) {
+  if (!lastState) resumeTrackKey = playerKey(state.queue?.[state.current]);
   lastState = state;
   const queue = state.queue || [];
   const previousQueueIds = knownQueueIds;
@@ -685,17 +715,14 @@ function render(state) {
   if ($('#remote-can-reorder')) $('#remote-can-reorder').checked = settings.remote_can_reorder !== false;
   if ($('#remote-can-play')) $('#remote-can-play').checked = settings.remote_can_play !== false;
   window.applySeasonalPreferences?.(settings, queue[state.current]);
-  if ($('#seasonal-auto')) {
-    const automatic = settings.seasonal_auto !== false;
-    const autoCheckbox = $('#seasonal-auto');
-    const manualOptions = $('#seasonal-manual');
+  if ($('#visualizer-auto-start')) {
+    const automatic = settings.visualizer_auto_start === true;
+    const autoCheckbox = $('#visualizer-auto-start');
     const themeSelect = $('#seasonal-theme');
     if (autoCheckbox.checked !== automatic) autoCheckbox.checked = automatic;
-    if (manualOptions.hidden !== automatic) manualOptions.hidden = automatic;
-    const selectedTheme = settings.seasonal_theme || 'default';
+    const selectedTheme = ['default', 'jukebox', 'spectrum', 'explosion'].includes(settings.seasonal_theme) ? settings.seasonal_theme : 'default';
     if (themeSelect.value !== selectedTheme) {
       themeSelect.value = selectedTheme;
-      renderThemePreview(selectedTheme);
     }
     updateSpectrumPaletteEditor(settings);
     updateVisualizerSensitivitySettings(visualizerSensitivity);
@@ -707,9 +734,8 @@ function render(state) {
 function updateVisualizerSensitivitySettings(values) {
   const section = $('.sensitivity-settings');
   const selectedTheme = $('#seasonal-theme')?.value;
-  const manualTheme = $('#seasonal-auto')?.checked === false;
   const sensitivityTheme = {alchemy: 'jukebox', spectrum: 'spectrum', explosion: 'explosion'};
-  const showSensitivity = manualTheme && Object.values(sensitivityTheme).includes(selectedTheme);
+  const showSensitivity = Object.values(sensitivityTheme).includes(selectedTheme);
   if (section) {
     section.hidden = !showSensitivity;
     section.querySelectorAll('[data-sensitivity-theme]').forEach((control) => {
@@ -775,49 +801,13 @@ async function saveSelectedGenres(event) {
   }
 }
 
-const seasonalThemeOptions = {
-  default: {label: 'Tema normal', colors: ['#14221c', '#f3c45b', '#fff2dc']},
-  christmas: {label: 'Natal · verde, vermelho e dourado', colors: ['#14251c', '#df6651', '#f0c966']},
-  'new-year': {label: 'Ano Novo · azul e dourado', colors: ['#151c30', '#f0c96d', '#a9c4ef']},
-  carnival: {label: 'Carnaval · roxo, amarelo e turquesa', colors: ['#211736', '#ffd54f', '#55d1c2']},
-  jukebox: {label: 'Windows Media Player 9 · Alchemy', colors: ['#09121f', '#53b9ff', '#cceaff']},
-  spectrum: {label: 'Spectrum · 31 canais em arco-íris', colors: ['#090D16', '#FF1744', '#00E5FF']},
-  explosion: {label: 'Explosão sonora · subgrave, médios e agudos', colors: ['#100C13', '#FF6D00', '#00E5FF']},
-};
-
-function renderThemePreview(theme) {
-  const preview = $('#theme-preview');
-  const option = seasonalThemeOptions[theme] || seasonalThemeOptions.default;
-  if (!preview) return;
-  preview.replaceChildren(...option.colors.map((color) => {
-    const swatch = document.createElement('span');
-    swatch.style.backgroundColor = color;
-    swatch.setAttribute('aria-hidden', 'true');
-    return swatch;
-  }));
-  preview.setAttribute('aria-label', `Prévia de cores: ${option.label}`);
-}
-
-function renderSpectrumPalettePreview(colors) {
-  const preview = $('#spectrum-palette-preview');
-  if (!preview) return;
-  preview.replaceChildren(...colors.map((color) => {
-    const swatch = document.createElement('span');
-    swatch.style.backgroundColor = color;
-    swatch.title = color;
-    swatch.setAttribute('aria-hidden', 'true');
-    return swatch;
-  }));
-}
-
 function updateSpectrumPaletteEditor(settings) {
   const editor = $('#spectrum-colors-settings');
   const input = $('#spectrum-colors');
   if (!editor || !input) return;
   const colors = normalizeSpectrumColors(settings.spectrum_colors);
-  editor.hidden = settings.seasonal_auto !== false || settings.seasonal_theme !== 'spectrum';
+  editor.hidden = settings.seasonal_theme !== 'spectrum';
   if (colors && document.activeElement !== input) input.value = colors.join(', ');
-  renderSpectrumPalettePreview(document.activeElement === input ? normalizeSpectrumColors(input.value) || colors || spectrumColors : colors || spectrumColors);
 }
 
 function setupGeneralSettings() {
@@ -825,26 +815,23 @@ function setupGeneralSettings() {
   const topbar = $('.topbar');
   if (!topbar || $('#settings-popover')) return;
   const shutdownButtonMarkup = document.body.dataset.shutdownButton === 'true'
-    ? '<section class="settings-danger"><p>ENCERRAR O SERVIDOR</p><button id="shutdown-server" class="shutdown-button" type="button">Encerrar e salvar a fila</button></section>'
+    ? '<section class="settings-danger"><p>Encerrar o servidor</p><button id="shutdown-server" class="shutdown-button" type="button">Encerrar e salvar a fila</button></section>'
     : '';
   const seasonalSettingsMarkup = `<section class="seasonal-settings">
-    <label class="seasonal-auto"><input id="seasonal-auto" type="checkbox" checked> Temas sazonais automáticos</label>
-    <div id="seasonal-manual" hidden><label for="seasonal-theme">Prévia e escolha do tema</label>
+    <label class="seasonal-auto"><input id="visualizer-auto-start" type="checkbox"> Iniciar visualizador escolhido ao abrir o painel</label>
+    <div><label for="seasonal-theme">Escolha do tema visual</label>
       <select id="seasonal-theme">
         <option value="default" style="background:#14221c;color:#fff2dc">Tema normal</option>
-        <option value="christmas" style="background:#14251c;color:#f0c966">Natal · verde, vermelho e dourado</option>
-        <option value="new-year" style="background:#151c30;color:#f0c96d">Ano Novo · azul e dourado</option>
-        <option value="carnival" style="background:#211736;color:#ffd54f">Carnaval · roxo, amarelo e turquesa</option>
-        <option value="jukebox" style="background:#09121f;color:#53b9ff">Windows Media Player 9 · Alchemy</option>
-        <option value="spectrum" style="background:#090D16;color:#00E5FF">Spectrum · 31 canais em arco-íris</option>
-        <option value="explosion" style="background:#100C13;color:#FF6D00">Explosão sonora · subgrave, médios e agudos</option>
-      </select><div id="theme-preview" class="theme-preview" aria-label="Prévia das cores do tema normal"><span style="background:#14221c"></span><span style="background:#f3c45b"></span><span style="background:#fff2dc"></span></div>
-      <div id="spectrum-colors-settings" hidden><label for="spectrum-colors">Cores das 31 barras</label><input id="spectrum-colors" type="text" maxlength="280" spellcheck="false" autocomplete="off" value="#FF1744, #00E5FF, #FFEA00" aria-describedby="spectrum-colors-help"><small id="spectrum-colors-help">Use de 1 a 31 cores hex, separadas por vírgula. As cores se repetem pelas barras.</small><div id="spectrum-palette-preview" class="spectrum-palette-preview" aria-label="Prévia da paleta"></div></div>
+        <option value="jukebox" style="background:#09121f;color:#53b9ff">WMP 9 - Alchemy</option>
+        <option value="spectrum" style="background:#090D16;color:#00E5FF">Spectrum - 31 canais</option>
+        <option value="explosion" style="background:#100C13;color:#FF6D00">Explos&atilde;o sonora</option>
+      </select>
+      <div id="spectrum-colors-settings" hidden><label for="spectrum-colors">Cores das 31 barras</label><input id="spectrum-colors" type="text" maxlength="280" spellcheck="false" autocomplete="off" value="#FF1744, #00E5FF, #FFEA00" aria-describedby="spectrum-colors-help"><small id="spectrum-colors-help">Use de 1 a 31 cores hex, separadas por vírgula. As cores se repetem pelas barras.</small></div>
     </div>
   </section>`;
   topbar.insertAdjacentHTML('beforeend', `<div class="settings-menu">
     <button class="settings-toggle" id="settings-toggle" type="button" aria-label="Configura&ccedil;&otilde;es gerais" title="Configura&ccedil;&otilde;es gerais" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Zm9 4.9v-2.6l-2.2-.7a7.2 7.2 0 0 0-.7-1.7l1.1-2-1.9-1.9-2 1.1a7.2 7.2 0 0 0-1.7-.7L13 2.5h-2.6l-.7 2.3a7.2 7.2 0 0 0-1.7.7l-2-1.1-1.9 1.9 1.1 2a7.2 7.2 0 0 0-.7 1.7l-2.3.7v2.6l2.3.7a7.2 7.2 0 0 0 .7 1.7l-1.1 2 1.9 1.9 2-1.1a7.2 7.2 0 0 0 1.7.7l.7 2.3H13l.7-2.3a7.2 7.2 0 0 0 1.7-.7l2 1.1 1.9-1.9-1.1-2a7.2 7.2 0 0 0 .7-1.7l2.2-.7Z"/></svg></button>
-    <div class="settings-popover" id="settings-popover" hidden><strong>CONFIGURA&Ccedil;&Otilde;ES GERAIS</strong><div class="settings-switches"><label><input id="remote-can-reorder" type="checkbox"> Permitir que o controle remoto reordene a fila</label><label><input id="remote-can-play" type="checkbox"> Permitir que o controle remoto escolha a m&uacute;sica atual</label></div><p>G&Ecirc;NEROS (SALVOS AUTOMATICAMENTE)</p><div id="genre-options"></div><section class="sensitivity-settings" hidden><p>SENSIBILIDADE DOS VISUALIZADORES</p>${[['alchemy', 'Windows Media Player 9 · Alchemy'], ['spectrum', 'Spectrum · 31 canais'], ['explosion', 'Explosão sonora']].map(([id, label]) => `<div class="sensitivity-control" data-sensitivity-theme="${id === 'alchemy' ? 'jukebox' : id}"><label for="sensitivity-${id}">${label}</label><div><input id="sensitivity-${id}" type="range" min="0.5" max="2.5" step="0.1" value="1" aria-describedby="sensitivity-${id}-value"><output id="sensitivity-${id}-value" for="sensitivity-${id}">1.0×</output><button type="button" data-reset-sensitivity="${id}" aria-label="Restaurar sensibilidade padrão de ${label}">Padrão</button></div></div>`).join('')}</section>${seasonalSettingsMarkup}${shutdownButtonMarkup}<div class="error" id="settings-message" role="status"></div></div>
+    <div class="settings-popover" id="settings-popover" hidden><strong>Configura&ccedil;&otilde;es gerais</strong><div class="settings-switches"><label><input id="remote-can-reorder" type="checkbox"> Permitir que o controle remoto reordene a fila</label><label><input id="remote-can-play" type="checkbox"> Permitir que o controle remoto escolha a m&uacute;sica atual</label></div>${seasonalSettingsMarkup}<section class="sensitivity-settings" hidden><p>Sensibilidade dos visualizadores</p>${[['alchemy', 'Windows Media Player 9 · Alchemy'], ['spectrum', 'Spectrum · 31 canais'], ['explosion', 'Explosão sonora']].map(([id, label]) => `<div class="sensitivity-control" data-sensitivity-theme="${id === 'alchemy' ? 'jukebox' : id}"><label for="sensitivity-${id}">${label}</label><div><input id="sensitivity-${id}" type="range" min="0.5" max="2.5" step="0.1" value="1" aria-describedby="sensitivity-${id}-value"><output id="sensitivity-${id}-value" for="sensitivity-${id}">1.0×</output><button type="button" data-reset-sensitivity="${id}" aria-label="Restaurar sensibilidade padrão de ${label}">Padrão</button></div></div>`).join('')}</section><p>G&ecirc;neros (salvos automaticamente)</p><div id="genre-options"></div>${shutdownButtonMarkup}<div class="error" id="settings-message" role="status"></div></div>
   </div>`);
   $('#genre-options').addEventListener('change', saveSelectedGenres);
   const sensitivityModes = {alchemy: 'jukebox', spectrum: 'spectrum', explosion: 'explosion'};
@@ -869,35 +856,30 @@ function setupGeneralSettings() {
     $(`#sensitivity-${id}`).addEventListener('change', (event) => saveSensitivity(id, event.target.value));
     $(`[data-reset-sensitivity="${id}"]`).addEventListener('click', () => saveSensitivity(id, 1));
   });
-  $('#seasonal-auto').addEventListener('change', async (event) => {
+  $('#visualizer-auto-start').addEventListener('change', async (event) => {
+    visualizerAutoStartAttempted = false;
+    if (!event.target.checked) stopAudioVisualizer('Visualizador desligado.');
     try {
-      render(await api('/api/settings', {method: 'POST', body: JSON.stringify({seasonal_auto: event.target.checked})}));
+      render(await api('/api/settings', {method: 'POST', body: JSON.stringify({visualizer_auto_start: event.target.checked})}));
       $('#settings-message').textContent = '';
     } catch (error) {
-      event.target.checked = lastState?.settings?.seasonal_auto !== false;
-      $('#seasonal-manual').hidden = event.target.checked;
-      updateVisualizerSensitivitySettings(visualizerSensitivity);
+      event.target.checked = lastState?.settings?.visualizer_auto_start === true;
       $('#settings-message').textContent = error.message;
     }
   });
   $('#seasonal-theme').addEventListener('change', async (event) => {
-    renderThemePreview(event.target.value);
     try {
       render(await api('/api/settings', {method: 'POST', body: JSON.stringify({seasonal_theme: event.target.value})}));
       $('#settings-message').textContent = '';
     } catch (error) {
       event.target.value = lastState?.settings?.seasonal_theme || 'default';
-      renderThemePreview(event.target.value);
       updateVisualizerSensitivitySettings(visualizerSensitivity);
       $('#settings-message').textContent = error.message;
     }
   });
   $('#spectrum-colors').addEventListener('input', (event) => {
     const colors = normalizeSpectrumColors(event.target.value);
-    if (colors) {
-      spectrumColors = colors;
-      renderSpectrumPalettePreview(colors);
-    }
+    if (colors) spectrumColors = colors;
   });
   $('#spectrum-colors').addEventListener('change', async (event) => {
     const colors = normalizeSpectrumColors(event.target.value);
@@ -963,7 +945,7 @@ function setupGeneralSettings() {
 }
 
 function searchResultsMarkup(results) {
-  return results.map((item) => `<article class="result"><img src="${item.thumbnail}" alt=""><div class="item-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.channel)}</small></div><button class="add" data-id="${item.id}" data-title="${escapeHtml(item.title)}" data-channel="${escapeHtml(item.channel)}">Adicionar</button></article>`).join('');
+  return results.map((item) => `<article class="result"><img src="${item.thumbnail}" alt=""><div class="item-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.channel)}</small></div><button type="button" class="add" data-id="${item.id}" data-title="${escapeHtml(item.title)}" data-channel="${escapeHtml(item.channel)}">Adicionar</button></article>`).join('');
 }
 
 function moreResultsMarkup(offset) {
@@ -1004,6 +986,11 @@ function setupPanelSearch() {
 }
 
 document.addEventListener('pointerdown', unlockAlertAudio);
+if (document.body.classList.contains('panel')) {
+  setInterval(savePlaybackPosition, 2000);
+  window.addEventListener('pagehide', savePlaybackPosition);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) savePlaybackPosition(); });
+}
 setupGeneralSettings();
 const automaticButton = document.querySelector('[data-setting="random_on_empty"]');
 if (automaticButton) {

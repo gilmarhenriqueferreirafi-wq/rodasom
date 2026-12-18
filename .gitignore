@@ -18,6 +18,6 @@ runtime/
 .portable-build/
 .portable-verify/
 dist/
-wheelhouse-win-amd64-py313/*.whl
+packaging/wheelhouse-win-amd64-py313/*.whl
 Thumbs.db
 desktop.ini

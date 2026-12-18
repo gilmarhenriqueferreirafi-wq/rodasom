@@ -30,45 +30,6 @@
   --mono: Consolas, "Courier New", monospace;
 }
 
-:root[data-season="christmas"] {
-  --bg: #14251c;
-  --panel: #20372a;
-  --panel-raised: #2c4634;
-  --ink: #fff4e2;
-  --muted: #c7d0bb;
-  --line: #526957;
-  --accent: #df6651;
-  --tomato: #ff8a75;
-  --leaf: #c5dfa5;
-  --season-detail: #f0c966;
-}
-
-:root[data-season="new-year"] {
-  --bg: #151c30;
-  --panel: #202b43;
-  --panel-raised: #2b3852;
-  --ink: #fff4df;
-  --muted: #c1cada;
-  --line: #4d5b76;
-  --accent: #f0c96d;
-  --tomato: #ff927d;
-  --leaf: #91d1bd;
-  --season-detail: #a9c4ef;
-}
-
-:root[data-season="carnival"] {
-  --bg: #211736;
-  --panel: #322348;
-  --panel-raised: #433057;
-  --ink: #fff4df;
-  --muted: #d0c3df;
-  --line: #655279;
-  --accent: #ffd54f;
-  --tomato: #ff8271;
-  --leaf: #55d1c2;
-  --season-detail: #9b8be2;
-}
-
 :root[data-season="jukebox"][data-jukebox-palette="classic"] { --bg:#09121f; --panel:#12243b; --panel-raised:#1b3555; --ink:#f3f7ff; --muted:#bac8db; --line:#38516e; --accent:#53b9ff; --tomato:#79d8ff; --leaf:#92ebdd; --season-detail:#cceaff; }
 :root[data-season="jukebox"][data-jukebox-palette="teal"] { --bg:#09191e; --panel:#122c38; --panel-raised:#1b4050; --ink:#effaff; --muted:#b5d2df; --line:#386273; --accent:#55dcca; --tomato:#78cfff; --leaf:#a1e8f0; --season-detail:#c6fff4; }
 :root[data-season="jukebox"][data-jukebox-palette="berry"] { --bg:#161327; --panel:#24213d; --panel-raised:#343157; --ink:#f5f2ff; --muted:#c5c1df; --line:#514e78; --accent:#ad9bff; --tomato:#d7a4ff; --leaf:#93d8ff; --season-detail:#e3dcff; }
@@ -78,16 +39,6 @@
 :root[data-season="spectrum"] { --bg:#090d16; --panel:#111824; --panel-raised:#1a2535; --ink:#f4f7ff; --muted:#b5bfd2; --line:#354153; --accent:#00e5ff; --tomato:#ff1744; --leaf:#7cff6b; --season-detail:#d500f9; }
 :root[data-season="explosion"] { --bg:#100c13; --panel:#1b151e; --panel-raised:#2a1d29; --ink:#fff7f1; --muted:#d4bec7; --line:#5a3844; --accent:#ff6d00; --tomato:#ff1744; --leaf:#00e5ff; --season-detail:#ffe000; }
 
-:root[data-season="christmas"] body { background: radial-gradient(ellipse at 50% 0%, #294632 0, var(--bg) 58%); }
-:root[data-season="new-year"] body { background: radial-gradient(ellipse at 50% 0%, #263a5c 0, var(--bg) 62%); }
-:root[data-season="carnival"] body { background: radial-gradient(ellipse at 50% 0%, #433057 0, var(--bg) 62%); }
-:root[data-season="jukebox"] body { background: radial-gradient(ellipse at 50% 0%, var(--panel-raised) 0, var(--bg) 68%); }
-:root[data-season="spectrum"] body { background: radial-gradient(ellipse at 50% 0%, #182133 0, var(--bg) 70%); }
-:root[data-season="explosion"] body { background: radial-gradient(ellipse at 50% 45%, #321a27 0, var(--bg) 70%); }
-:root[data-season="jukebox"] .brand-dot { box-shadow: 0 0 0 4px var(--panel), 0 0 14px var(--accent); }
-
-.seasonal-scene { position: fixed; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; }
-.seasonal-scene img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .shell, .mobile-shell { position: relative; z-index: 1; }
 
 * { box-sizing: border-box; }
@@ -138,7 +89,6 @@ a { color: inherit; text-underline-offset: 4px; }
   height: 17px;
   border: 4px solid var(--accent);
   border-radius: 50%;
-  box-shadow: 0 0 0 4px #f3c45b1c;
 }
 
 .brand strong {
@@ -162,10 +112,10 @@ a { color: inherit; text-underline-offset: 4px; }
   gap: 6px;
   margin-left: 10px;
   padding: 3px 8px;
-  border: 1px solid var(--season-detail, var(--line));
-  color: var(--season-detail, var(--muted));
+  border: 1px solid var(--line);
+  color: var(--muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
 }
@@ -199,30 +149,25 @@ a { color: inherit; text-underline-offset: 4px; }
 .github-link:hover { border-color: var(--accent); color: var(--accent); }
 .github-link svg { width: 17px; height: 17px; fill: currentColor; }
 
-@media (prefers-reduced-motion: reduce) {
-  .seasonal-scene img { animation: none !important; }
-}
-
 .text-button {
-  padding: 7px 0;
-  border: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
   background: transparent;
-  color: var(--accent);
+  color: var(--muted);
   font-size: 13px;
   cursor: pointer;
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 4px;
+  text-decoration: none;
 }
 
-.text-button:hover { text-decoration-color: currentColor; }
+.text-button:hover { border-color: var(--accent); color: var(--accent); }
 
 .hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(350px, .78fr);
   align-items: center;
-  gap: clamp(38px, 7vw, 96px);
-  padding: clamp(48px, 8vw, 104px) 0 clamp(52px, 8vw, 100px);
+  gap: clamp(28px, 4vw, 56px);
+  padding: 32px 0 36px;
 }
 
 .hero h1, .remote-intro h1 {
@@ -230,7 +175,7 @@ a { color: inherit; text-underline-offset: 4px; }
   margin: 0;
   font-family: var(--display);
   font-size: clamp(64px, 8.5vw, 96px);
-  font-weight: 700;
+  font-weight: 500;
   line-height: .84;
   letter-spacing: -.025em;
   text-wrap: balance;
@@ -240,7 +185,7 @@ h1 em { color: var(--accent); font-style: normal; }
 
 .lede {
   max-width: 38ch;
-  margin: 24px 0 0;
+  margin: 18px 0 0;
   color: var(--muted);
   font-size: 17px;
   line-height: 1.55;
@@ -259,11 +204,10 @@ h1 em { color: var(--accent); font-style: normal; }
 .room-indicator.on { background: var(--leaf); }
 
 .eyebrow, .section-label {
-  color: var(--accent);
+  color: var(--muted);
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: .11em;
-  text-transform: uppercase;
+  font-weight: 500;
+  letter-spacing: .02em;
 }
 
 .eyebrow { margin: 0 0 16px; }
@@ -389,16 +333,19 @@ h1 em { color: var(--accent); font-style: normal; }
 }
 
 .remove {
-  min-width: 34px;
-  min-height: 34px;
-  border: 1px solid transparent;
+  display: grid;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--line);
   background: transparent;
   color: var(--muted);
-  font-size: 21px;
   cursor: pointer;
 }
 
-.remove:hover { border-color: var(--tomato); color: var(--tomato); }
+.remove svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.8; }
+.remove:hover { border-color: var(--tomato); background: var(--panel-raised); color: var(--tomato); }
 
 .mobile-shell { width: min(620px, 100%); margin: 0 auto; padding: 22px 24px 56px; }
 
@@ -407,8 +354,8 @@ h1 em { color: var(--accent); font-style: normal; }
 .live-pill {
   color: var(--leaf);
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: .08em;
+  font-weight: 500;
+  letter-spacing: .02em;
 }
 
 .live-pill::before {
@@ -449,6 +396,7 @@ h1 em { color: var(--accent); font-style: normal; }
 
 .search-box button {
   min-width: 92px;
+  min-height: 44px;
   border: 0;
   background: var(--accent);
   color: #19241c;
@@ -460,8 +408,8 @@ h1 em { color: var(--accent); font-style: normal; }
 
 .add {
   min-width: 86px;
-  min-height: 38px;
-  padding: 0 9px;
+  min-height: 44px;
+  padding: 0 12px;
   border: 1px solid var(--accent);
   background: transparent;
   color: var(--accent);
@@ -483,7 +431,7 @@ h1 em { color: var(--accent); font-style: normal; }
 
 @media (max-width: 850px) {
   .shell { padding-inline: 24px; }
-  .hero { grid-template-columns: 1fr; gap: 32px; padding-block: 58px 48px; }
+  .hero { grid-template-columns: 1fr; gap: 24px; padding-block: 28px; }
 .hero h1 { font-size: clamp(64px, 12vw, 96px); }
   .dashboard { grid-template-columns: 1fr; gap: 44px; }
   .queue-list { max-height: 360px; }
@@ -493,7 +441,7 @@ h1 em { color: var(--accent); font-style: normal; }
   .shell { padding: 18px 18px 48px; }
   .topbar { min-height: 48px; }
   .brand strong { font-size: 20px; }
-  .hero { padding-top: 46px; }
+  .hero { padding-top: 28px; }
   .hero h1 { font-size: clamp(56px, 15vw, 76px); }
   .lede { margin-top: 18px; font-size: 15px; }
   .player-controls button { flex: 1; padding-inline: 10px; }

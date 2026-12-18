@@ -55,7 +55,7 @@ echo Responda somente y ou n.
 goto check_dependencies
 
 :install_dependencies
-set "WHEELHOUSE=%~dp0wheelhouse-win-amd64-py313"
+set "WHEELHOUSE=%~dp0packaging\wheelhouse-win-amd64-py313"
 %PY_CMD% -c "import struct,sys; raise SystemExit(0 if sys.platform == 'win32' and sys.version_info[:2] == (3,13) and struct.calcsize('P') == 8 else 1)" >nul 2>&1
 if errorlevel 1 goto install_online
 if exist "%WHEELHOUSE%\*.whl" goto install_offline
@@ -68,7 +68,7 @@ goto check_firewall
 %PY_CMD% -m pip install --upgrade --no-index --find-links "%WHEELHOUSE%" -r requirements.txt
 if errorlevel 1 (
     echo O wheelhouse nao tem todos os pacotes compativeis com este Python.
-    echo Complete a pasta wheelhouse-win-amd64-py313 ou remova-a para instalar pela internet.
+    echo Complete a pasta packaging\wheelhouse-win-amd64-py313 ou remova-a para instalar pela internet.
     goto install_failed
 )
 goto check_firewall
