@@ -24,8 +24,6 @@ function Get-BuildFile([string]$Uri, [string]$Path, [long]$MinimumBytes) {
 $files = @('app.py', 'check_dependencies.py', 'iniciar-fila.cmd', 'requirements.txt', 'README.md', 'LICENSE')
 foreach ($file in $files) { Copy-Item -LiteralPath (Join-Path $root $file) -Destination $stage }
 foreach ($directory in @('config', 'docs', 'scripts', 'src', 'static')) { Copy-Item -LiteralPath (Join-Path $root $directory) -Destination $stage -Recurse }
-New-Item -ItemType Directory -Path (Join-Path $stage 'data') -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $root 'data\config_history.json') -Destination (Join-Path $stage 'data\config_history.json')
 
 $runtime = Join-Path $stage 'runtime'
 $runtimePython = Join-Path $runtime 'python'
@@ -76,15 +74,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar as bibliotecas no runtime po
 if ($LASTEXITCODE -ne 0) { throw 'O teste de importação das bibliotecas falhou.' }
 & (Join-Path $runtimeDeno 'deno.exe') --version
 if ($LASTEXITCODE -ne 0) { throw 'O runtime Deno não iniciou.' }
-
-$legacyQueue = Join-Path $root 'queue_state.json'
-$runtimeQueue = Join-Path $root 'data\runtime\queue_state.json'
-$queueToCopy = if (Test-Path -LiteralPath $runtimeQueue) { $runtimeQueue } elseif (Test-Path -LiteralPath $legacyQueue) { $legacyQueue } else { $null }
-if ($queueToCopy) {
-    $queueTarget = Join-Path $stage 'data\runtime'
-    New-Item -ItemType Directory -Path $queueTarget -Force | Out-Null
-    Copy-Item -LiteralPath $queueToCopy -Destination (Join-Path $queueTarget 'queue_state.json')
-}
 
 New-Item -ItemType Directory -Path (Split-Path -Parent $output) -Force | Out-Null
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $output -CompressionLevel Fastest

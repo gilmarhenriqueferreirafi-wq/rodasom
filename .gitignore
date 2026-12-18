@@ -14,6 +14,7 @@ ENV/
 queue_state.json
 queue_state.tmp
 data/runtime/
+data/config_history.json
 runtime/
 .portable-build/
 .portable-verify/

@@ -68,7 +68,7 @@ Para montar uma cópia pronta para guardar e executar sem instalar Python no com
 powershell -ExecutionPolicy Bypass -File .\scripts\empacotar-portable.ps1
 ```
 
-O ZIP em `dist\RodaSom-portable.zip` inclui o projeto, Python 3.13, Deno, as bibliotecas Python e os wheels para futuras instalações offline. Extraia o ZIP e execute `iniciar-fila.cmd`. O pacote é para Windows 64-bit; o Python portátil e o Deno ficam dentro da pasta do app, sem alterar o PATH global.
+O ZIP em `dist\RodaSom-portable.zip` inclui o projeto, Python 3.13, Deno, as bibliotecas Python e os wheels para futuras instalações offline. Ele começa sem fila ou histórico de configurações salvos. Extraia o ZIP e execute `iniciar-fila.cmd`. O pacote é para Windows 64-bit; o Python portátil e o Deno ficam dentro da pasta do app, sem alterar o PATH global.
 
 Para baixar versões novas das bibliotecas e atualizar o pacote, use `powershell -ExecutionPolicy Bypass -File .\scripts\empacotar-portable.ps1 -AtualizarDependencias` enquanto estiver online. Sem essa opção, o empacotador reaproveita o wheelhouse e os runtimes locais.
 
